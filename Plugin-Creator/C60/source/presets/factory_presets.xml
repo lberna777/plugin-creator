@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Preset di fabbrica del C-60, caricati in BinaryData. Valori "plain": dB, %, indice della scelta
+     (tape: 0 Type I, 1 Type II, 2 Type IV · speed: 0 = 4.76, 1 = 9.5 cm/s · nr: 0 Off .. 4).
+     I parametri non elencati prendono il default (autogain on, autoaz off). Nomi in inglese, senza marchi. -->
+<C60Presets version="1">
+  <C60Preset name="Default" category="Init">
+    <Param id="input" value="0"/> <Param id="tape" value="1"/> <Param id="speed" value="0"/> <Param id="bias" value="0"/> <Param id="wow" value="20"/> <Param id="flutter" value="20"/> <Param id="hiss" value="30"/> <Param id="age" value="10"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Studio Deck" category="Clean">
+    <Param id="input" value="0"/> <Param id="tape" value="1"/> <Param id="speed" value="1"/> <Param id="bias" value="0"/> <Param id="wow" value="8"/> <Param id="flutter" value="8"/> <Param id="hiss" value="12"/> <Param id="age" value="0"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="2"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Metal Master" category="Clean">
+    <Param id="input" value="3"/> <Param id="tape" value="2"/> <Param id="speed" value="1"/> <Param id="bias" value="0"/> <Param id="wow" value="6"/> <Param id="flutter" value="6"/> <Param id="hiss" value="10"/> <Param id="age" value="0"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="2"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Mix Bus Glue" category="Clean">
+    <Param id="input" value="3"/> <Param id="tape" value="1"/> <Param id="speed" value="1"/> <Param id="bias" value="0"/> <Param id="wow" value="3"/> <Param id="flutter" value="3"/> <Param id="hiss" value="5"/> <Param id="age" value="0"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="2"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Vocal Sheen" category="Clean">
+    <Param id="input" value="4"/> <Param id="tape" value="2"/> <Param id="speed" value="1"/> <Param id="bias" value="-15"/> <Param id="wow" value="4"/> <Param id="flutter" value="4"/> <Param id="hiss" value="6"/> <Param id="age" value="0"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="3"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Chrome Warmth" category="Warm">
+    <Param id="input" value="4"/> <Param id="tape" value="1"/> <Param id="speed" value="0"/> <Param id="bias" value="0"/> <Param id="wow" value="15"/> <Param id="flutter" value="15"/> <Param id="hiss" value="20"/> <Param id="age" value="5"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="1"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Bass Thickener" category="Warm">
+    <Param id="input" value="6"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="30"/> <Param id="wow" value="10"/> <Param id="flutter" value="10"/> <Param id="hiss" value="15"/> <Param id="age" value="10"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Soft Tops" category="Warm">
+    <Param id="input" value="3"/> <Param id="tape" value="1"/> <Param id="speed" value="0"/> <Param id="bias" value="45"/> <Param id="wow" value="12"/> <Param id="flutter" value="12"/> <Param id="hiss" value="18"/> <Param id="age" value="25"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Demo Tape" category="Warm">
+    <Param id="input" value="5"/> <Param id="tape" value="1"/> <Param id="speed" value="0"/> <Param id="bias" value="0"/> <Param id="wow" value="25"/> <Param id="flutter" value="25"/> <Param id="hiss" value="35"/> <Param id="age" value="20"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="1"/> <Param id="hxpro" value="1"/> <Param id="azimuth" value="3"/>
+  </C60Preset>
+  <C60Preset name="Ferric Saturation" category="Drive">
+    <Param id="input" value="8"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-10"/> <Param id="wow" value="15"/> <Param id="flutter" value="15"/> <Param id="hiss" value="25"/> <Param id="age" value="10"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Hot Drums" category="Drive">
+    <Param id="input" value="12"/> <Param id="tape" value="0"/> <Param id="speed" value="1"/> <Param id="bias" value="0"/> <Param id="wow" value="5"/> <Param id="flutter" value="8"/> <Param id="hiss" value="15"/> <Param id="age" value="5"/> <Param id="output" value="0"/> <Param id="mix" value="70"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Parallel Crush" category="Drive">
+    <Param id="input" value="14"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-40"/> <Param id="wow" value="10"/> <Param id="flutter" value="10"/> <Param id="hiss" value="10"/> <Param id="age" value="10"/> <Param id="output" value="0"/> <Param id="mix" value="40"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Underbiased Grit" category="Drive">
+    <Param id="input" value="7"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-60"/> <Param id="wow" value="15"/> <Param id="flutter" value="15"/> <Param id="hiss" value="25"/> <Param id="age" value="15"/> <Param id="output" value="0"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="0"/>
+  </C60Preset>
+  <C60Preset name="Pocket Player" category="Lo-Fi">
+    <Param id="input" value="3"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="0"/> <Param id="wow" value="70"/> <Param id="flutter" value="60"/> <Param id="hiss" value="50"/> <Param id="age" value="35"/> <Param id="output" value="-1"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="8"/>
+  </C60Preset>
+  <C60Preset name="Car Stereo" category="Lo-Fi">
+    <Param id="input" value="4"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-10"/> <Param id="wow" value="40"/> <Param id="flutter" value="50"/> <Param id="hiss" value="45"/> <Param id="age" value="40"/> <Param id="output" value="-1"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="12"/>
+  </C60Preset>
+  <C60Preset name="Dubbed Copy" category="Lo-Fi">
+    <Param id="input" value="4"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-20"/> <Param id="wow" value="35"/> <Param id="flutter" value="35"/> <Param id="hiss" value="60"/> <Param id="age" value="55"/> <Param id="output" value="-1"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="15"/>
+  </C60Preset>
+  <C60Preset name="Thrift Store Tape" category="Lo-Fi">
+    <Param id="input" value="5"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-30"/> <Param id="wow" value="55"/> <Param id="flutter" value="45"/> <Param id="hiss" value="65"/> <Param id="age" value="80"/> <Param id="output" value="-1"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="20"/>
+  </C60Preset>
+  <C60Preset name="Warped Memory" category="Lo-Fi">
+    <Param id="input" value="2"/> <Param id="tape" value="1"/> <Param id="speed" value="0"/> <Param id="bias" value="0"/> <Param id="wow" value="100"/> <Param id="flutter" value="40"/> <Param id="hiss" value="40"/> <Param id="age" value="50"/> <Param id="output" value="-1"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="5"/>
+  </C60Preset>
+  <C60Preset name="Answering Machine" category="Lo-Fi">
+    <Param id="input" value="10"/> <Param id="tape" value="0"/> <Param id="speed" value="0"/> <Param id="bias" value="-50"/> <Param id="wow" value="30"/> <Param id="flutter" value="80"/> <Param id="hiss" value="70"/> <Param id="age" value="90"/> <Param id="output" value="-2"/> <Param id="mix" value="100"/> <Param id="nr" value="0"/> <Param id="hxpro" value="0"/> <Param id="azimuth" value="30"/>
+  </C60Preset>
+</C60Presets>
