@@ -29,7 +29,7 @@ INSTALLAZIONE (5 minuti)
 4. Apri Logic Pro. Al primo avvio Logic controlla i plugin nuovi: aspetta che finisca.
 
 5. Sul canale "Stereo Out" (il master), in uno slot Audio FX:
-   Audio Units > MyPlugins > C-60.
+   Audio Units > BIG PRODUCTIONS > C-60.
 
 
 SE LOGIC NON LO TROVA
