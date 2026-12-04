@@ -1,0 +1,54 @@
+name: C-60 Windows (VST3)
+
+# Build Windows del C-60: VST3 + Standalone x64, banco di misura e pluginval.
+# L'artefatto C-60-Windows.zip si scarica dalla pagina dell'esecuzione (Actions).
+on:
+  push:
+    branches: [main]
+    paths: ['Plugin-Creator/C60/**', '.github/workflows/c60-windows.yml']
+  pull_request:
+    paths: ['Plugin-Creator/C60/**', '.github/workflows/c60-windows.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configura (Visual Studio 2022, x64)
+        run: cmake -S Plugin-Creator/C60 -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Compila VST3, Standalone e banco di misura
+        run: cmake --build build --config Release --target C60_VST3 C60_Standalone C60Measure --parallel 4
+
+      - name: Banco di misura (null-test, NaN, CPU)
+        run: ./build/C60Measure_artefacts/Release/C60Measure.exe
+
+      - name: pluginval (VST3, strictness 10)
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          # pluginval.exe è un'app GUI: PowerShell non la aspetta, serve Start-Process -Wait per l'exit code
+          $p = Start-Process -FilePath pv/pluginval.exe -NoNewWindow -Wait -PassThru -ArgumentList `
+            '--strictness-level', '10', '--validate-in-process', '--skip-gui-tests', `
+            'build/C60_artefacts/Release/VST3/C-60.vst3'
+          exit $p.ExitCode
+
+      - name: Pacchetto
+        run: |
+          $A = "build/C60_artefacts/Release"
+          New-Item -ItemType Directory -Force pkg/C-60 | Out-Null
+          Copy-Item -Recurse "$A/VST3/C-60.vst3" pkg/C-60/
+          Copy-Item "$A/Standalone/C-60.exe" pkg/C-60/
+          Copy-Item Plugin-Creator/C60/dist/LEGGIMI-Windows.txt pkg/C-60/LEGGIMI.txt
+          Compress-Archive -Path pkg/C-60 -DestinationPath pkg/C-60-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: C-60-Windows
+          path: pkg/C-60-Windows.zip
