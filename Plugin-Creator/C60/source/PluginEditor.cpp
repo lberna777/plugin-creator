@@ -44,7 +44,6 @@ ImageKnob::ImageKnob (juce::Image image, int numSteps)
     setRotaryParameters (-arc * 0.5f, arc * 0.5f, true);
     setMouseDragSensitivity (steps > 1 ? 120 : 260);
     setVelocityBasedMode (false);
-    setPopupDisplayEnabled (steps == 0, true, nullptr);
 }
 
 void ImageKnob::paint (juce::Graphics& g)
@@ -226,7 +225,7 @@ void VfdDisplay::paint (juce::Graphics& g)
     for (int db : { -40, -30, -20, -10, -6, -3, 0, 3, 6 })
     {
         const float x = x0 + (x1 - x0) * (float) (db + 40) / 46.f;
-        glowText (g, (db > 0 ? "+" : "") + juce::String (db), { x - 20, scale.getY(), 40, scale.getHeight() },
+        glowText (g, (db > 0 ? "+" : "") + juce::String (db), { x - H * 0.1f, scale.getY(), H * 0.2f, scale.getHeight() },
                   db > 0 ? vfdRed : db >= -6 ? vfdAmber : vfdCyan, H * 0.045f);
     }
 
@@ -338,15 +337,15 @@ void VfdDisplay::drawTimeline (juce::Graphics& g, juce::Rectangle<float> r)
         for (auto [s, lbl] : { std::pair { d.in, "IN" }, std::pair { d.out, "OUT" } })
         {
             const float x = xOf (s);
-            glowText (g, lbl, { x - 20, top.getY(), 40, top.getHeight() }, vfdAmber, top.getHeight() * 0.85f);
+            glowText (g, lbl, { x - top.getHeight() * 2.f, top.getY(), top.getHeight() * 4.f, top.getHeight() }, vfdAmber, top.getHeight() * 0.85f);
             g.setColour (vfdAmber);
             g.fillRect (x - 0.75f, bar.getY() - 2, 1.5f, bar.getHeight() + 4);
         }
         g.setColour (d.recording ? vfdRed : juce::Colours::white);
         g.fillRect (xOf (d.position) - 1.f, bar.getY() - 4, 2.f, bar.getHeight() + 8);
     }
-    glowText (g, "0", r.removeFromLeft (20), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredLeft);
-    glowText (g, "10 MIN", r.removeFromRight (60), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredRight);
+    glowText (g, "0", r.removeFromLeft (r.getHeight() * 1.5f), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredLeft);
+    glowText (g, "10 MIN", r.removeFromRight (r.getHeight() * 5.f), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredRight);
 }
 
 void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
@@ -377,10 +376,103 @@ void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
 }
 
 //==============================================================================
+C60LookAndFeel::C60LookAndFeel()
+{
+    setColour (juce::TooltipWindow::textColourId, vfdCyan);   // testo del pop-up del valore
+}
+
+juce::Font C60LookAndFeel::getSliderPopupFont (juce::Slider&)
+{
+    return juce::Font (juce::FontOptions (popupFontH, juce::Font::bold));
+}
+
+void C60LookAndFeel::drawBubble (juce::Graphics& g, juce::BubbleComponent&, const juce::Point<float>&, const juce::Rectangle<float>& body)
+{
+    const float rad = body.getHeight() * 0.2f;
+    g.setColour (juce::Colour (0xf00b0d0e));
+    g.fillRoundedRectangle (body, rad);
+    g.setColour (vfdCyan.withAlpha (0.18f));
+    g.drawRoundedRectangle (body.reduced (0.5f), rad, juce::jmax (1.f, body.getHeight() * 0.05f));
+}
+
+//==============================================================================
+namespace AboutText   // testi del pannello About in un solo posto (traduzione, marchio definitivo)
+{
+    const char* tagline  = "CASSETTE DECK";
+    const char* licence  = "Licence: -";   // TODO passo 8 del piano: stato della licenza quando ci sarà
+    const char* credits  = "Made with JUCE";
+    const char* vst      = "VST is a registered trademark of Steinberg Media Technologies GmbH.";
+    const char* close    = "Click anywhere to close";
+}
+
+AboutPanel::AboutPanel (const Layout& l) : layout (l)
+{
+    setWantsKeyboardFocus (true);
+    setVisible (false);
+}
+
+void AboutPanel::show()
+{
+    setVisible (true);
+    toFront (true);
+    grabKeyboardFocus();
+}
+
+bool AboutPanel::keyPressed (const juce::KeyPress& k)
+{
+    if (k != juce::KeyPress::escapeKey) return false;
+    setVisible (false);
+    return true;
+}
+
+void AboutPanel::paint (juce::Graphics& g)
+{
+    auto all = getLocalBounds();
+    const float H = (float) getHeight();
+    g.fillAll (juce::Colours::black.withAlpha (0.55f));
+
+    auto card = layout.rect ("about/card", all).toFloat();
+    g.setColour (juce::Colour (0xff141518));
+    g.fillRoundedRectangle (card, H * 0.012f);
+    g.setColour (silk.withAlpha (0.25f));
+    g.drawRoundedRectangle (card, H * 0.012f, 1.f);
+
+    // marchio: SEGNAPOSTO tratteggiato col nome della casa, da sostituire col logo
+    auto logo = layout.rect ("about/logo", all).toFloat();
+    juce::Path box; box.addRoundedRectangle (logo, H * 0.01f);
+    const float dash[] = { H * 0.012f, H * 0.008f };
+    juce::Path dashed; juce::PathStrokeType (1.f).createDashedStroke (dashed, box, dash, 2);
+    g.setColour (silk.withAlpha (0.5f));
+    g.fillPath (dashed);
+    const juce::String maker = juce::String (JucePlugin_Manufacturer).toUpperCase();
+    g.setFont (juce::FontOptions (juce::jmin (logo.getHeight() * 0.3f, logo.getWidth() * 1.4f / (float) juce::jmax (4, maker.length())), juce::Font::bold));
+    g.drawFittedText (maker, logo.reduced (logo.getWidth() * 0.08f, 0).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+
+    auto text = [&] (const char* path, const juce::String& t, float size, juce::Colour c, bool bold = false, float kern = 0.f)
+    {
+        g.setFont (juce::FontOptions (H * size, bold ? juce::Font::bold : juce::Font::plain).withKerningFactor (kern));
+        g.setColour (c);
+        g.drawFittedText (t, layout.rect (path, all), juce::Justification::centredLeft, 2);
+    };
+    const juce::String year = juce::String (__DATE__).getLastCharacters (4);
+    text ("about/name",    JucePlugin_Name,                                              0.075f, silk, true, 0.08f);
+    text ("about/tagline", AboutText::tagline,                                           0.026f, vfdCyan, true, 0.3f);
+    text ("about/version", "Version " JucePlugin_VersionString,                           0.032f, silk);
+    text ("about/maker",   juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 ")) + year + " " + JucePlugin_Manufacturer, 0.028f, silk.withAlpha (0.8f));
+    text ("about/licence", AboutText::licence,                                           0.028f, silk.withAlpha (0.8f));
+    text ("about/credits", AboutText::credits,                                           0.024f, silk.withAlpha (0.6f));
+    text ("about/legal",   AboutText::vst,                                               0.02f,  silk.withAlpha (0.45f));
+    g.setFont (juce::FontOptions (H * 0.02f));
+    g.setColour (silk.withAlpha (0.4f));
+    g.drawText (AboutText::close, layout.rect ("about/close", all), juce::Justification::centred, false);
+}
+
+//==============================================================================
 C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     : AudioProcessorEditor (p), proc (p), layout (BinaryData::layout_json, BinaryData::layout_jsonSize),
       cassette (p), display (p)
 {
+    setLookAndFeel (&lnf);
     plate = C60_IMG (bg_plate_jpg);
 
     // knob e selettori
@@ -486,6 +578,8 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     addAndMakeVisible (cassette);
     addAndMakeVisible (display);
     display.setInterceptsMouseClicks (false, false);
+    about.setComponentID ("about");
+    addChildComponent (about);   // ultimo: sta sopra a tutto
 
     const int w = (int) layout.number ("window/w", 1291), h = (int) layout.number ("window/h", 506);
     setResizable (true, true);
@@ -501,18 +595,24 @@ C60AudioProcessorEditor::~C60AudioProcessorEditor()
     stopTimer();
     buttonAtt.clear();
     sliderAtt.clear();
+    setLookAndFeel (nullptr);
 }
 
 ImageKnob& C60AudioProcessorEditor::addKnob (const char* id, juce::Image img, int steps)
 {
     auto* k = knobs.add (new ImageKnob (img, steps));
+    k->setComponentID (id);
     addAndMakeVisible (k);
     sliderAtt.add (new juce::AudioProcessorValueTreeState::SliderAttachment (proc.apvts, id, *k));
     if (auto* prm = proc.apvts.getParameter (id))
     {
-        k->setDoubleClickReturnValue (steps == 0, prm->convertFrom0to1 (prm->getDefaultValue()));
+        k->setDoubleClickReturnValue (steps == 0, prm->convertFrom0to1 (prm->getDefaultValue()));   // anche Alt/Opzione-clic
         k->setTooltip (prm->getName (64));
+        if (prm->getLabel().isNotEmpty()) k->setTextValueSuffix (" " + prm->getLabel());
     }
+    // valore in un fumetto mentre lo giri (anche con la rotella), dentro la finestra del plugin;
+    // i selettori no: le posizioni sono già scritte attorno e il fumetto le coprirebbe
+    k->setPopupDisplayEnabled (steps == 0, false, this);
     byName[id] = k;
     return *k;
 }
@@ -592,8 +692,9 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
         const float x = (float) r.getRight() + layout.number ("style/toggleLabelDx") * getHeight();
         g.setFont (juce::FontOptions (lh * 0.7f, juce::Font::bold));
         g.setColour (silk);
-        g.drawText (mon ? "TAPE" : "ON",    juce::Rectangle<float> (x, cy - aUp * h, 90, lh), juce::Justification::centredLeft, false);
-        g.drawText (mon ? "SOURCE" : "OFF", juce::Rectangle<float> (x, cy + (1.0f - aDown) * h - lh, 90, lh), juce::Justification::centredLeft, false);
+        const float tw = lh * 7.f;
+        g.drawText (mon ? "TAPE" : "ON",    juce::Rectangle<float> (x, cy - aUp * h, tw, lh), juce::Justification::centredLeft, false);
+        g.drawText (mon ? "SOURCE" : "OFF", juce::Rectangle<float> (x, cy + (1.0f - aDown) * h - lh, tw, lh), juce::Justification::centredLeft, false);
     }
 
     // posizioni dei selettori attorno al knob
@@ -611,7 +712,7 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
             const auto p = c + juce::Point<float> (std::sin (a), -std::cos (a)) * selR;
             g.setFont (juce::FontOptions (getHeight() * 0.018f, juce::Font::bold));
             g.setColour (silk);
-            g.drawText (names[i], juce::Rectangle<float> (60, 14).withCentre (p), juce::Justification::centred, false);
+            g.drawText (names[i], juce::Rectangle<float> (getHeight() * 0.12f, getHeight() * 0.03f).withCentre (p), juce::Justification::centred, false);
         }
     }
 
@@ -688,4 +789,19 @@ void C60AudioProcessorEditor::resized()
     cassette.setBounds (win);
     cassette.bodyInWindow = R ("cassette/body").toFloat().translated ((float) -win.getX(), (float) -win.getY());
     display.setBounds (R ("display"));
+
+    lnf.popupFontH = layout.number ("style/popupH", 0.03f) * (float) getHeight();
+    about.setBounds (area);
+}
+
+void C60AudioProcessorEditor::mouseUp (const juce::MouseEvent& e)
+{
+    if (layout.rect ("brand", getLocalBounds()).contains (e.getPosition()))
+        about.show();
+}
+
+void C60AudioProcessorEditor::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (layout.rect ("brand", getLocalBounds()).contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor
+                                                                                       : juce::MouseCursor::NormalCursor);
 }

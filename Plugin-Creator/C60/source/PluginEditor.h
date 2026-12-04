@@ -14,6 +14,7 @@ public:
     ImageKnob (juce::Image image, int numSteps = 0);
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool isSelector() const { return steps > 1; }
 private:
     juce::Image img;
     int steps;
@@ -75,6 +76,32 @@ private:
     float levelDb[2] { -90.f, -90.f }, peakDb[2] { -90.f, -90.f }, peakHold[2] { 0.f, 0.f };
 };
 
+// Aspetto dei pop-up (valore del knob mentre lo giri): stile display fluorescente.
+// popupFontH è in pixel logici, aggiornato da resized() perché segua il ridimensionamento.
+class C60LookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    C60LookAndFeel();
+    void drawBubble (juce::Graphics&, juce::BubbleComponent&, const juce::Point<float>& tip, const juce::Rectangle<float>& body) override;
+    juce::Font getSliderPopupFont (juce::Slider&) override;
+    int getSliderPopupPlacement (juce::Slider&) override { return juce::BubbleComponent::above; }
+    float popupFontH = 14.f;
+};
+
+// Pannello About: si apre cliccando sul marchio in alto a sinistra, si chiude con un clic o Esc.
+// Il marchio è un segnaposto (COMPANY_NAME di CMake) finché non c'è il logo definitivo.
+class AboutPanel : public juce::Component
+{
+public:
+    explicit AboutPanel (const Layout& l);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override  { setVisible (false); }
+    bool keyPressed (const juce::KeyPress&) override;
+    void show();
+private:
+    const Layout& layout;
+};
+
 //==============================================================================
 class C60AudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -84,6 +111,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;     // clic sul marchio = About
+    void mouseMove (const juce::MouseEvent&) override;
 
 private:
     void timerCallback() override;
@@ -93,6 +122,7 @@ private:
 
     C60AudioProcessor& proc;
     Layout layout;
+    C60LookAndFeel lnf;
     juce::Image plate;
 
     juce::OwnedArray<ImageKnob> knobs;
@@ -110,6 +140,7 @@ private:
     VfdDisplay display;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TooltipWindow tooltips { this, 600 };
+    AboutPanel about { layout };
 
     double calTimer = 0, blink = 0;
     std::map<DeckKey*, double> flash;   // spie dei tasti momentanei
