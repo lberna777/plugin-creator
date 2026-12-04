@@ -15,34 +15,36 @@ public:
     ImageKnob (juce::Image image, int numSteps = 0);
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool isSelector() const { return steps > 1; }
 private:
     juce::Image img;
     int steps;
 };
 
-// Tasti (trasporto, larghi, quadrati): immagine su/giù + spia disegnata nella fessura.
+// Tasti (trasporto, larghi, quadrati), disegnati in codice dentro il foro della piastra:
+// il componente coincide col foro; il tasto ci sta dentro con una luce uniforme, ha una
+// faccia superiore satinata e un bordo frontale che si accorcia quando è premuto.
 class DeckKey : public juce::Button
 {
 public:
-    DeckKey (juce::Image up, juce::Image down, juce::Colour ledColour, juce::Rectangle<float> ledArea);
+    DeckKey (juce::Colour ledColour, juce::Rectangle<float> ledArea) : juce::Button ({}), led (ledColour), ledRel (ledArea) {}
     void paintButton (juce::Graphics&, bool over, bool down) override;
     std::function<float()> ledLevel;   // 0 spenta .. 1 accesa
+    float gap = 0.04f;                 // luce tra tasto e foro, frazione del lato corto
 private:
-    juce::Image upImg, downImg;
     juce::Colour led;
     juce::Rectangle<float> ledRel;
 };
 
-// Levetta: su = ON. L'immagine si aggancia al foro con un punto d'ancoraggio verticale.
+// Levetta a bilanciere che esce dalla fessura della piastra: su = ON. Disegnata in codice;
+// la leva nasce dall'estremità opposta della fessura e la oltrepassa, come sulle piastre vere.
 class DeckToggle : public juce::Button
 {
 public:
-    DeckToggle (juce::Image up, juce::Image down) : juce::Button ({}), upImg (up), downImg (down) { setClickingTogglesState (true); }
+    DeckToggle() : juce::Button ({}) { setClickingTogglesState (true); }
     void paintButton (juce::Graphics&, bool, bool) override;
-    float anchorUp = 0.72f, anchorDown = 0.28f;   // base della leva, frazione dell'altezza dell'immagine
-    int imageH = 0;                               // altezza dell'immagine (il componente è più alto)
-private:
-    juce::Image upImg, downImg;
+    juce::Rectangle<float> slot;   // fessura in coordinate locali (il componente è più grande)
+    float reach = 0.42f;           // quanto la leva supera la fessura, frazione della sua altezza
 };
 
 // Vano cassetta: perni che girano, nastro avvolto che passa da una bobina all'altra, vetro fumé.
@@ -76,6 +78,32 @@ private:
     float levelDb[2] { -90.f, -90.f }, peakDb[2] { -90.f, -90.f }, peakHold[2] { 0.f, 0.f };
 };
 
+// Aspetto dei pop-up (valore del knob mentre lo giri): stile display fluorescente.
+// popupFontH è in pixel logici, aggiornato da resized() perché segua il ridimensionamento.
+class C60LookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    C60LookAndFeel();
+    void drawBubble (juce::Graphics&, juce::BubbleComponent&, const juce::Point<float>& tip, const juce::Rectangle<float>& body) override;
+    juce::Font getSliderPopupFont (juce::Slider&) override;
+    int getSliderPopupPlacement (juce::Slider&) override { return juce::BubbleComponent::above; }
+    float popupFontH = 14.f;
+};
+
+// Pannello About: si apre cliccando sul marchio in alto a sinistra, si chiude con un clic o Esc.
+// Il marchio è un segnaposto (COMPANY_NAME di CMake) finché non c'è il logo definitivo.
+class AboutPanel : public juce::Component
+{
+public:
+    explicit AboutPanel (const Layout& l);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override  { setVisible (false); }
+    bool keyPressed (const juce::KeyPress&) override;
+    void show();
+private:
+    const Layout& layout;
+};
+
 //==============================================================================
 class C60AudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -85,15 +113,18 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;     // clic sul marchio = About
+    void mouseMove (const juce::MouseEvent&) override;
 
 private:
     void timerCallback() override;
     ImageKnob& addKnob (const char* paramId, juce::Image img, int steps = 0);
-    DeckKey& addKey (juce::Image up, juce::Image down, juce::Colour led, juce::Rectangle<float> ledArea);
+    DeckKey& addKey (juce::Colour led, juce::Rectangle<float> ledArea);
     void drawLabel (juce::Graphics&, const juce::String&, juce::Rectangle<int> under, float gap, juce::Justification = juce::Justification::centredTop);
 
     C60AudioProcessor& proc;
     Layout layout;
+    C60LookAndFeel lnf;
     juce::Image plate;
 
     juce::OwnedArray<ImageKnob> knobs;
@@ -112,6 +143,7 @@ private:
     PresetBar presetBar;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TooltipWindow tooltips { this, 600 };
+    AboutPanel about { layout };
 
     double calTimer = 0, blink = 0;
     std::map<DeckKey*, double> flash;   // spie dei tasti momentanei

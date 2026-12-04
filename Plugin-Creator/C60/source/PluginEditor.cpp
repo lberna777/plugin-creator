@@ -44,7 +44,6 @@ ImageKnob::ImageKnob (juce::Image image, int numSteps)
     setRotaryParameters (-arc * 0.5f, arc * 0.5f, true);
     setMouseDragSensitivity (steps > 1 ? 120 : 260);
     setVelocityBasedMode (false);
-    setPopupDisplayEnabled (steps == 0, true, nullptr);
 }
 
 void ImageKnob::paint (juce::Graphics& g)
@@ -72,42 +71,165 @@ void ImageKnob::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-DeckKey::DeckKey (juce::Image up, juce::Image down, juce::Colour ledColour, juce::Rectangle<float> ledArea)
-    : juce::Button ({}), upImg (up), downImg (down), led (ledColour), ledRel (ledArea) {}
-
-void DeckKey::paintButton (juce::Graphics& g, bool, bool isDown)
+namespace
 {
-    auto b = getLocalBounds().toFloat();
-    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    g.drawImage (isDown || getToggleState() ? downImg : upImg, b);
+// grana satinata dei tasti: rumore a righe orizzontali, generato una volta e sempre uguale
+const juce::Image& brushedGrain()
+{
+    static const juce::Image img = []
+    {
+        juce::Image im (juce::Image::ARGB, 128, 128, true);
+        juce::Random rnd (60);
+        for (int y = 0; y < im.getHeight(); ++y)
+        {
+            float row = rnd.nextFloat();
+            for (int x = 0; x < im.getWidth(); ++x)
+            {
+                row = row * 0.92f + rnd.nextFloat() * 0.08f;   // strisce lunghe in orizzontale
+                const auto v = (juce::uint8) (row * 255.f);
+                im.setPixelAt (x, y, juce::Colour (v, v, v, (juce::uint8) 255));
+            }
+        }
+        return im;
+    }();
+    return img;
+}
+
+void fillGrain (juce::Graphics& g, const juce::Path& clip, float alpha)
+{
+    juce::Graphics::ScopedSaveState s (g);
+    g.reduceClipRegion (clip);
+    const auto b = clip.getBounds();
+    g.setOpacity (alpha);
+    g.drawImage (brushedGrain(), b, juce::RectanglePlacement::stretchToFit);
+}
+}
+
+void DeckKey::paintButton (juce::Graphics& g, bool over, bool isDown)
+{
+    const auto hole = getLocalBounds().toFloat();
+    const bool pressed = isDown || getToggleState();
+    const float W = hole.getWidth(), H = hole.getHeight(), s = juce::jmin (W, H);
+
+    // fondo del foro: più scuro in alto, dove la piastra fa ombra
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff020203), hole.getCentreX(), hole.getY(),
+                                             juce::Colour (0xff0c0d0f), hole.getCentreX(), hole.getBottom(), false));
+    g.fillRect (hole);
+
+    // il tasto: luce uniforme sui quattro lati, premuto scende e mostra meno bordo frontale
+    auto cap = hole.reduced (s * gap);
+    const float rad = s * 0.07f;
+    const float lip = H * (pressed ? 0.045f : 0.11f);
+    if (pressed) cap = cap.withTrimmedTop (H * 0.05f);
+
+    // ombra del tasto sul fondo del foro
+    g.setColour (juce::Colours::black.withAlpha (pressed ? 0.35f : 0.6f));
+    g.fillRoundedRectangle (cap.translated (0, H * 0.025f).expanded (s * 0.01f), rad);
+
+    juce::Path capPath; capPath.addRoundedRectangle (cap, rad);
+    const float dim = pressed ? 0.82f : (over ? 1.06f : 1.f);
+    auto shade = [dim] (juce::uint32 argb) { return juce::Colour (argb).withMultipliedBrightness (dim); };
+
+    // bordo frontale (si vede perché la piastra è guardata un po' dall'alto)
+    g.setGradientFill (juce::ColourGradient (shade (0xff2b2d31), cap.getX(), cap.getBottom() - lip,
+                                             shade (0xff141518), cap.getX(), cap.getBottom(), false));
+    g.fillPath (capPath);
+
+    // faccia superiore satinata
+    auto face = cap.withTrimmedBottom (lip);
+    juce::Path facePath; facePath.addRoundedRectangle (face, rad);
+    juce::ColourGradient fg (shade (0xff6a6d72), face.getX(), face.getY(), shade (0xff45474c), face.getX(), face.getBottom(), false);
+    fg.addColour (0.12, shade (0xff5d6065));
+    g.setGradientFill (fg);
+    g.fillPath (facePath);
+    fillGrain (g, facePath, 0.07f);
+
+    // lucentezza morbida e filo di luce sul bordo superiore, ombra sul fianco destro
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.10f), face.getCentreX(), face.getY(),
+                                             juce::Colours::white.withAlpha (0.f), face.getCentreX(), face.getY() + face.getHeight() * 0.6f, false));
+    g.fillPath (facePath);
+    g.setColour (juce::Colours::white.withAlpha (pressed ? 0.12f : 0.28f));
+    g.drawLine (face.getX() + rad, face.getY() + 0.75f, face.getRight() - rad, face.getY() + 0.75f, juce::jmax (1.f, s * 0.012f));
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.drawLine (face.getRight() - 0.75f, face.getY() + rad, face.getRight() - 0.75f, face.getBottom() - rad * 0.5f, juce::jmax (1.f, s * 0.012f));
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawRoundedRectangle (cap, rad, juce::jmax (0.8f, s * 0.01f));
 
     if (ledRel.isEmpty()) return;
     const float lvl = ledLevel ? juce::jlimit (0.f, 1.f, ledLevel()) : 0.f;
-    auto r = juce::Rectangle<float> (b.getWidth() * (ledRel.getX() - ledRel.getWidth() * 0.5f),
-                                     b.getHeight() * (ledRel.getY() - ledRel.getHeight() * 0.5f),
-                                     b.getWidth() * ledRel.getWidth(), b.getHeight() * ledRel.getHeight());
-    const float rad = r.getHeight() * 0.5f;
-    g.setColour (led.withMultipliedBrightness (0.25f).withAlpha (0.55f));
-    g.fillRoundedRectangle (r, rad);
+    auto r = juce::Rectangle<float> (face.getX() + face.getWidth() * (ledRel.getX() - ledRel.getWidth() * 0.5f),
+                                     face.getY() + face.getHeight() * (ledRel.getY() - ledRel.getHeight() * 0.5f),
+                                     face.getWidth() * ledRel.getWidth(), face.getHeight() * ledRel.getHeight());
+    const float lr = r.getHeight() * 0.5f;
+    // finestrella incassata della spia
+    g.setColour (juce::Colours::black.withAlpha (0.7f));
+    g.fillRoundedRectangle (r.expanded (lr * 0.5f), lr * 1.5f);
+    g.setColour (juce::Colours::white.withAlpha (0.18f));
+    g.drawLine (r.getX(), r.getBottom() + lr * 0.55f, r.getRight(), r.getBottom() + lr * 0.55f, 0.8f);
+    g.setColour (led.withMultipliedBrightness (0.25f).withAlpha (0.7f));
+    g.fillRoundedRectangle (r, lr);
     if (lvl > 0.f)
     {
         g.setColour (led.withAlpha (0.25f * lvl));
-        g.fillRoundedRectangle (r.expanded (rad * 1.6f), rad * 2.2f);
+        g.fillRoundedRectangle (r.expanded (lr * 1.6f), lr * 2.2f);
         g.setColour (led.withAlpha (lvl));
-        g.fillRoundedRectangle (r, rad);
+        g.fillRoundedRectangle (r, lr);
         g.setColour (juce::Colours::white.withAlpha (0.45f * lvl));
-        g.fillRoundedRectangle (r.reduced (r.getWidth() * 0.15f, r.getHeight() * 0.3f), rad * 0.5f);
+        g.fillRoundedRectangle (r.reduced (r.getWidth() * 0.15f, r.getHeight() * 0.3f), lr * 0.5f);
     }
 }
 
-// Il componente va da (base − anchorUp·h) a (base + (1 − anchorDown)·h): le due immagini
-// hanno la base della leva in punti diversi, così la base resta ferma sul foro.
-void DeckToggle::paintButton (juce::Graphics& g, bool, bool)
+// Leva: cilindro nero satinato che si assottiglia, con la testa arrotondata. Esce dalla
+// fessura all'estremità opposta a quella verso cui punta (su = ON → nasce in basso).
+void DeckToggle::paintButton (juce::Graphics& g, bool over, bool isDown)
 {
-    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    const float w = (float) getWidth(), h = (float) imageH;
-    if (getToggleState()) g.drawImage (upImg, { 0, 0, w, h });
-    else                  g.drawImage (downImg, { 0, (anchorUp - anchorDown) * h, w, h });
+    if (slot.isEmpty()) return;
+    const bool up = getToggleState();
+    const float sw = slot.getWidth(), sh = slot.getHeight(), cx = slot.getCentreX();
+    const float baseY = up ? slot.getBottom() - sh * 0.22f : slot.getY() + sh * 0.22f;
+    const float tipY  = up ? slot.getY() - sh * reach : slot.getBottom() + sh * reach;
+    const float dir   = up ? -1.f : 1.f;
+
+    // interno della fessura dove entra la leva: buio
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.fillEllipse (juce::Rectangle<float> (sw * 0.95f, sw * 0.6f).withCentre ({ cx, baseY }));
+
+    const float wBase = sw * 0.78f, wTip = sw * 0.56f, headW = sw * 0.92f, headH = sw * 1.05f;
+    juce::Path lever;
+    lever.startNewSubPath (cx - wBase * 0.5f, baseY);
+    lever.lineTo (cx - wTip * 0.5f, tipY - dir * headH * 0.4f);
+    lever.lineTo (cx + wTip * 0.5f, tipY - dir * headH * 0.4f);
+    lever.lineTo (cx + wBase * 0.5f, baseY);
+    lever.closeSubPath();
+    lever.addEllipse (juce::Rectangle<float> (headW, headH).withCentre ({ cx, tipY - dir * headH * 0.1f }));
+
+    // ombra portata sulla piastra (luce dall'alto a sinistra)
+    for (auto [off, a] : { std::pair { 0.22f, 0.18f }, std::pair { 0.12f, 0.3f } })
+    {
+        g.setColour (juce::Colours::black.withAlpha (a));
+        g.fillPath (lever, juce::AffineTransform::translation (sw * off, sw * off * (up ? 1.4f : 1.8f)));
+    }
+
+    // corpo cilindrico: bordi scuri, riflesso stretto a sinistra del centro
+    const float b = isDown ? 0.85f : (over ? 1.08f : 1.f);
+    juce::ColourGradient cyl (juce::Colour (0xff0a0b0c), cx - headW * 0.5f, 0, juce::Colour (0xff0a0b0c), cx + headW * 0.5f, 0, false);
+    cyl.addColour (0.22, juce::Colour (0xff2a2c30).withMultipliedBrightness (b));
+    cyl.addColour (0.36, juce::Colour (0xff8c9096).withMultipliedBrightness (b));
+    cyl.addColour (0.48, juce::Colour (0xff383a3e).withMultipliedBrightness (b));
+    cyl.addColour (0.78, juce::Colour (0xff1a1b1e).withMultipliedBrightness (b));
+    g.setGradientFill (cyl);
+    g.fillPath (lever);
+
+    // la base sparisce nella fessura
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.85f), cx, baseY,
+                                             juce::Colours::black.withAlpha (0.f), cx, baseY + dir * sh * 0.35f, false));
+    g.fillPath (lever);
+
+    // punto di luce sulla testa
+    const auto head = juce::Rectangle<float> (headW, headH).withCentre ({ cx, tipY - dir * headH * 0.1f });
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.35f), head.getX() + headW * 0.35f, head.getY() + headH * 0.3f,
+                                             juce::Colours::white.withAlpha (0.f), head.getX() + headW * 0.35f, head.getY() + headH * 0.75f, true));
+    g.fillEllipse (head);
 }
 
 //==============================================================================
@@ -226,7 +348,7 @@ void VfdDisplay::paint (juce::Graphics& g)
     for (int db : { -40, -30, -20, -10, -6, -3, 0, 3, 6 })
     {
         const float x = x0 + (x1 - x0) * (float) (db + 40) / 46.f;
-        glowText (g, (db > 0 ? "+" : "") + juce::String (db), { x - 20, scale.getY(), 40, scale.getHeight() },
+        glowText (g, (db > 0 ? "+" : "") + juce::String (db), { x - H * 0.1f, scale.getY(), H * 0.2f, scale.getHeight() },
                   db > 0 ? vfdRed : db >= -6 ? vfdAmber : vfdCyan, H * 0.045f);
     }
 
@@ -338,15 +460,15 @@ void VfdDisplay::drawTimeline (juce::Graphics& g, juce::Rectangle<float> r)
         for (auto [s, lbl] : { std::pair { d.in, "IN" }, std::pair { d.out, "OUT" } })
         {
             const float x = xOf (s);
-            glowText (g, lbl, { x - 20, top.getY(), 40, top.getHeight() }, vfdAmber, top.getHeight() * 0.85f);
+            glowText (g, lbl, { x - top.getHeight() * 2.f, top.getY(), top.getHeight() * 4.f, top.getHeight() }, vfdAmber, top.getHeight() * 0.85f);
             g.setColour (vfdAmber);
             g.fillRect (x - 0.75f, bar.getY() - 2, 1.5f, bar.getHeight() + 4);
         }
         g.setColour (d.recording ? vfdRed : juce::Colours::white);
         g.fillRect (xOf (d.position) - 1.f, bar.getY() - 4, 2.f, bar.getHeight() + 8);
     }
-    glowText (g, "0", r.removeFromLeft (20), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredLeft);
-    glowText (g, "10 MIN", r.removeFromRight (60), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredRight);
+    glowText (g, "0", r.removeFromLeft (r.getHeight() * 1.5f), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredLeft);
+    glowText (g, "10 MIN", r.removeFromRight (r.getHeight() * 5.f), vfdCyan.withAlpha (0.6f), r.getHeight() * 0.7f, juce::Justification::centredRight);
 }
 
 void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
@@ -388,10 +510,103 @@ void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
 }
 
 //==============================================================================
+C60LookAndFeel::C60LookAndFeel()
+{
+    setColour (juce::TooltipWindow::textColourId, vfdCyan);   // testo del pop-up del valore
+}
+
+juce::Font C60LookAndFeel::getSliderPopupFont (juce::Slider&)
+{
+    return juce::Font (juce::FontOptions (popupFontH, juce::Font::bold));
+}
+
+void C60LookAndFeel::drawBubble (juce::Graphics& g, juce::BubbleComponent&, const juce::Point<float>&, const juce::Rectangle<float>& body)
+{
+    const float rad = body.getHeight() * 0.2f;
+    g.setColour (juce::Colour (0xf00b0d0e));
+    g.fillRoundedRectangle (body, rad);
+    g.setColour (vfdCyan.withAlpha (0.18f));
+    g.drawRoundedRectangle (body.reduced (0.5f), rad, juce::jmax (1.f, body.getHeight() * 0.05f));
+}
+
+//==============================================================================
+namespace AboutText   // testi del pannello About in un solo posto (traduzione, marchio definitivo)
+{
+    const char* tagline  = "CASSETTE DECK";
+    const char* licence  = "Licence: -";   // TODO passo 8 del piano: stato della licenza quando ci sarà
+    const char* credits  = "Made with JUCE";
+    const char* vst      = "VST is a registered trademark of Steinberg Media Technologies GmbH.";
+    const char* close    = "Click anywhere to close";
+}
+
+AboutPanel::AboutPanel (const Layout& l) : layout (l)
+{
+    setWantsKeyboardFocus (true);
+    setVisible (false);
+}
+
+void AboutPanel::show()
+{
+    setVisible (true);
+    toFront (true);
+    grabKeyboardFocus();
+}
+
+bool AboutPanel::keyPressed (const juce::KeyPress& k)
+{
+    if (k != juce::KeyPress::escapeKey) return false;
+    setVisible (false);
+    return true;
+}
+
+void AboutPanel::paint (juce::Graphics& g)
+{
+    auto all = getLocalBounds();
+    const float H = (float) getHeight();
+    g.fillAll (juce::Colours::black.withAlpha (0.55f));
+
+    auto card = layout.rect ("about/card", all).toFloat();
+    g.setColour (juce::Colour (0xff141518));
+    g.fillRoundedRectangle (card, H * 0.012f);
+    g.setColour (silk.withAlpha (0.25f));
+    g.drawRoundedRectangle (card, H * 0.012f, 1.f);
+
+    // marchio: SEGNAPOSTO tratteggiato col nome della casa, da sostituire col logo
+    auto logo = layout.rect ("about/logo", all).toFloat();
+    juce::Path box; box.addRoundedRectangle (logo, H * 0.01f);
+    const float dash[] = { H * 0.012f, H * 0.008f };
+    juce::Path dashed; juce::PathStrokeType (1.f).createDashedStroke (dashed, box, dash, 2);
+    g.setColour (silk.withAlpha (0.5f));
+    g.fillPath (dashed);
+    const juce::String maker = juce::String (JucePlugin_Manufacturer).toUpperCase();
+    g.setFont (juce::FontOptions (juce::jmin (logo.getHeight() * 0.3f, logo.getWidth() * 1.4f / (float) juce::jmax (4, maker.length())), juce::Font::bold));
+    g.drawFittedText (maker, logo.reduced (logo.getWidth() * 0.08f, 0).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+
+    auto text = [&] (const char* path, const juce::String& t, float size, juce::Colour c, bool bold = false, float kern = 0.f)
+    {
+        g.setFont (juce::FontOptions (H * size, bold ? juce::Font::bold : juce::Font::plain).withKerningFactor (kern));
+        g.setColour (c);
+        g.drawFittedText (t, layout.rect (path, all), juce::Justification::centredLeft, 2);
+    };
+    const juce::String year = juce::String (__DATE__).getLastCharacters (4);
+    text ("about/name",    JucePlugin_Name,                                              0.075f, silk, true, 0.08f);
+    text ("about/tagline", AboutText::tagline,                                           0.026f, vfdCyan, true, 0.3f);
+    text ("about/version", "Version " JucePlugin_VersionString,                           0.032f, silk);
+    text ("about/maker",   juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 ")) + year + " " + JucePlugin_Manufacturer, 0.028f, silk.withAlpha (0.8f));
+    text ("about/licence", AboutText::licence,                                           0.028f, silk.withAlpha (0.8f));
+    text ("about/credits", AboutText::credits,                                           0.024f, silk.withAlpha (0.6f));
+    text ("about/legal",   AboutText::vst,                                               0.02f,  silk.withAlpha (0.45f));
+    g.setFont (juce::FontOptions (H * 0.02f));
+    g.setColour (silk.withAlpha (0.4f));
+    g.drawText (AboutText::close, layout.rect ("about/close", all), juce::Justification::centred, false);
+}
+
+//==============================================================================
 C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     : AudioProcessorEditor (p), proc (p), layout (BinaryData::layout_json, BinaryData::layout_jsonSize),
       cassette (p), display (p), presetBar (p.presets)
 {
+    setLookAndFeel (&lnf);
     plate = C60_IMG (bg_plate_jpg);
 
     // knob e selettori
@@ -406,7 +621,7 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     // levette
     for (auto id : { ParamID::dynBias, ParamID::autoGain, ParamID::monitor })
     {
-        auto* t = toggles.add (new DeckToggle (C60_IMG (toggle_up_png), C60_IMG (toggle_down_png)));
+        auto* t = toggles.add (new DeckToggle());
         addAndMakeVisible (t);
         if (juce::String (id) == ParamID::monitor)
         {
@@ -424,20 +639,18 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
                                                 layout.number ("style/keyLed/w"), layout.number ("style/keyLed/h"));
     const auto wideLed = juce::Rectangle<float> (layout.number ("style/wideKeyLed/cx"), layout.number ("style/wideKeyLed/cy"),
                                                  layout.number ("style/wideKeyLed/w"), layout.number ("style/wideKeyLed/h"));
-    auto keyUp = C60_IMG (key_up_png), keyDown = C60_IMG (key_down_png);
-    recKey       = &addKey (keyUp, keyDown, ledRed, keyLed);
-    punchInKey   = &addKey (keyUp, keyDown, ledAmber, keyLed);
-    punchOutKey  = &addKey (keyUp, keyDown, ledAmber, keyLed);
-    autoPunchKey = &addKey (keyUp, keyDown, ledAmber, keyLed);
-    recMuteKey   = &addKey (keyUp, keyDown, ledAmber, keyLed);
-    undoKey      = &addKey (keyUp, keyDown, ledGreen, keyLed);
-    eraseKey     = &addKey (C60_IMG (key_small_up_png), C60_IMG (key_small_down_png), ledRed, wideLed);
-    exportKey    = &addKey (C60_IMG (key_small_up_png), C60_IMG (key_small_down_png), ledAmber, wideLed);
-    auto sqUp = C60_IMG (button_sq_up_png), sqDown = C60_IMG (button_sq_down_png);
+    recKey       = &addKey (ledRed, keyLed);
+    punchInKey   = &addKey (ledAmber, keyLed);
+    punchOutKey  = &addKey (ledAmber, keyLed);
+    autoPunchKey = &addKey (ledAmber, keyLed);
+    recMuteKey   = &addKey (ledAmber, keyLed);
+    undoKey      = &addKey (ledGreen, keyLed);
+    eraseKey     = &addKey (ledRed, wideLed);
+    exportKey    = &addKey (ledAmber, wideLed);
     const auto sqLed = juce::Rectangle<float>();   // spie nei fori cal/led* della piastra
-    calKey    = &addKey (sqUp, sqDown, ledAmber, sqLed);
-    autoAzKey = &addKey (sqUp, sqDown, ledGreen, sqLed);
-    memoKey   = &addKey (sqUp, sqDown, ledAmber, sqLed);
+    calKey    = &addKey (ledAmber, sqLed);
+    autoAzKey = &addKey (ledGreen, sqLed);
+    memoKey   = &addKey (ledAmber, sqLed);
 
     for (auto [k, id] : { std::pair { recKey, ParamID::rec }, std::pair { autoPunchKey, ParamID::autoPunch },
                           std::pair { recMuteKey, ParamID::recMute }, std::pair { autoAzKey, ParamID::autoAz } })
@@ -498,6 +711,8 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     addAndMakeVisible (display);
     display.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (presetBar);
+    about.setComponentID ("about");
+    addChildComponent (about);   // ultimo: sta sopra a tutto
 
     const int w = (int) layout.number ("window/w", 1291), h = (int) layout.number ("window/h", 506);
     setResizable (true, true);
@@ -513,25 +728,33 @@ C60AudioProcessorEditor::~C60AudioProcessorEditor()
     stopTimer();
     buttonAtt.clear();
     sliderAtt.clear();
+    setLookAndFeel (nullptr);
 }
 
 ImageKnob& C60AudioProcessorEditor::addKnob (const char* id, juce::Image img, int steps)
 {
     auto* k = knobs.add (new ImageKnob (img, steps));
+    k->setComponentID (id);
     addAndMakeVisible (k);
     sliderAtt.add (new juce::AudioProcessorValueTreeState::SliderAttachment (proc.apvts, id, *k));
     if (auto* prm = proc.apvts.getParameter (id))
     {
-        k->setDoubleClickReturnValue (steps == 0, prm->convertFrom0to1 (prm->getDefaultValue()));
+        k->setDoubleClickReturnValue (steps == 0, prm->convertFrom0to1 (prm->getDefaultValue()));   // anche Alt/Opzione-clic
         k->setTooltip (prm->getName (64));
+        if (prm->getLabel().isNotEmpty()) k->setTextValueSuffix (" " + prm->getLabel());
     }
+    // valore in un fumetto mentre lo giri (anche con la rotella), dentro la finestra del plugin;
+    // i selettori no: le posizioni sono già scritte attorno e il fumetto le coprirebbe
+    k->setPopupDisplayEnabled (steps == 0, false, this);
     byName[id] = k;
     return *k;
 }
 
-DeckKey& C60AudioProcessorEditor::addKey (juce::Image up, juce::Image down, juce::Colour led, juce::Rectangle<float> ledArea)
+DeckKey& C60AudioProcessorEditor::addKey (juce::Colour led, juce::Rectangle<float> ledArea)
 {
-    auto* k = keys.add (new DeckKey (up, down, led, ledArea));
+    auto* k = keys.add (new DeckKey (led, ledArea));
+    k->setComponentID ("key" + juce::String (keys.size()));   // per tools/shoot --press
+    k->gap = layout.number ("style/keyGap", 0.04f);
     addAndMakeVisible (k);
     return *k;
 }
@@ -564,7 +787,7 @@ void C60AudioProcessorEditor::drawLabel (juce::Graphics& g, const juce::String& 
 {
     const float H = (float) getHeight();
     const float lh = layout.number ("style/labelH") * H;
-    const float w = juce::jmax ((float) under.getWidth() * 1.05f, lh * 3.0f);
+    const float w = juce::jmax ((float) under.getWidth() * 1.05f, lh * 4.4f);
     juce::Rectangle<float> r ((float) under.getCentreX() - w * 0.5f, (float) under.getBottom() + gap * H, w, lh * 1.6f);
     g.setFont (juce::FontOptions (lh * 0.62f, juce::Font::bold).withKerningFactor (0.06f));
     g.setColour (juce::Colours::black.withAlpha (0.6f));
@@ -592,20 +815,21 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
                                std::pair { "widekeys/erase", "ERASE" }, std::pair { "widekeys/export", "EXPORT" } })
         drawLabel (g, text, R (path), gapKey);
 
-    const float aUp = layout.number ("style/toggleAnchorUp", 0.72f), aDown = layout.number ("style/toggleAnchorDown", 0.28f);
+    const float reach = layout.number ("style/toggleReach", 0.42f);
     for (auto [path, text] : { std::pair { "toggles/hxpro", "DYN BIAS" }, std::pair { "toggles/autogain", "AUTO GAIN" }, std::pair { "toggles/monitor", "MONITOR" } })
     {
-        auto r = R (path);
-        const int cy = r.getCentreY(), h = r.getHeight();
-        // nome sotto la leva, stati a destra delle due estremità
-        drawLabel (g, text, r.withY (cy).withHeight (juce::roundToInt ((1.0f - aDown) * h)), gapK * 0.5f);
+        const auto r = R (path).toFloat();   // fessura
+        const float h = r.getHeight();
+        // nome sotto la leva abbassata, stati a destra delle due estremità della fessura
+        drawLabel (g, text, r.withBottom (r.getBottom() + h * (reach + 0.12f)).toNearestInt(), gapK * 0.5f);
         const bool mon = juce::String (path) == "toggles/monitor";
         const float lh = layout.number ("style/labelH") * getHeight();
-        const float x = (float) r.getRight() + layout.number ("style/toggleLabelDx") * getHeight();
+        const float x = r.getRight() + layout.number ("style/toggleLabelDx") * getHeight();
         g.setFont (juce::FontOptions (lh * 0.7f, juce::Font::bold));
         g.setColour (silk);
-        g.drawText (mon ? "TAPE" : "ON",    juce::Rectangle<float> (x, cy - aUp * h, 90, lh), juce::Justification::centredLeft, false);
-        g.drawText (mon ? "SOURCE" : "OFF", juce::Rectangle<float> (x, cy + (1.0f - aDown) * h - lh, 90, lh), juce::Justification::centredLeft, false);
+        const float tw = lh * 7.f;
+        g.drawText (mon ? "TAPE" : "ON",    juce::Rectangle<float> (x, r.getY() - h * 0.25f - lh * 0.5f, tw, lh), juce::Justification::centredLeft, false);
+        g.drawText (mon ? "SOURCE" : "OFF", juce::Rectangle<float> (x, r.getBottom() + h * 0.25f - lh * 0.5f, tw, lh), juce::Justification::centredLeft, false);
     }
 
     // posizioni dei selettori attorno al knob
@@ -623,7 +847,7 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
             const auto p = c + juce::Point<float> (std::sin (a), -std::cos (a)) * selR;
             g.setFont (juce::FontOptions (getHeight() * 0.018f, juce::Font::bold));
             g.setColour (silk);
-            g.drawText (names[i], juce::Rectangle<float> (60, 14).withCentre (p), juce::Justification::centred, false);
+            g.drawText (names[i], juce::Rectangle<float> (getHeight() * 0.12f, getHeight() * 0.03f).withCentre (p), juce::Justification::centred, false);
         }
     }
 
@@ -677,16 +901,17 @@ void C60AudioProcessorEditor::resized()
     byName[ParamID::bias]->setBounds (R ("cal/bias"));
     byName[ParamID::azimuth]->setBounds (R ("cal/azimuth"));
 
-    // levette: la base della leva cade sul centro del foro in entrambe le posizioni
-    const float aUp = layout.number ("style/toggleAnchorUp", 0.72f), aDown = layout.number ("style/toggleAnchorDown", 0.28f);
+    // levette: il componente è la fessura allargata quanto serve alla leva e alla sua ombra
+    const float reach = layout.number ("style/toggleReach", 0.42f);
     for (auto [id, path] : { std::pair { ParamID::dynBias, "toggles/hxpro" }, std::pair { ParamID::autoGain, "toggles/autogain" },
                              std::pair { ParamID::monitor, "toggles/monitor" } })
     {
-        auto r = R (path);
+        const auto r = R (path);
         auto* t = static_cast<DeckToggle*> (byName[id]);
-        t->anchorUp = aUp; t->anchorDown = aDown; t->imageH = r.getHeight();
-        t->setBounds (r.getX(), r.getCentreY() - juce::roundToInt (aUp * r.getHeight()),
-                      r.getWidth(), juce::roundToInt ((aUp + 1.0f - aDown) * r.getHeight()));
+        const auto b = r.expanded (r.getWidth(), juce::roundToInt (r.getHeight() * (reach + 0.25f)));
+        t->reach = reach;
+        t->slot = r.toFloat().translated ((float) -b.getX(), (float) -b.getY());
+        t->setBounds (b);
     }
 
     recKey->setBounds (R ("keys/rec"));             punchInKey->setBounds (R ("keys/punchin"));
@@ -701,4 +926,19 @@ void C60AudioProcessorEditor::resized()
     cassette.bodyInWindow = R ("cassette/body").toFloat().translated ((float) -win.getX(), (float) -win.getY());
     display.setBounds (R ("display"));
     presetBar.setBounds (R ("presetbar"));
+
+    lnf.popupFontH = layout.number ("style/popupH", 0.03f) * (float) getHeight();
+    about.setBounds (area);
+}
+
+void C60AudioProcessorEditor::mouseUp (const juce::MouseEvent& e)
+{
+    if (layout.rect ("brand", getLocalBounds()).contains (e.getPosition()))
+        about.show();
+}
+
+void C60AudioProcessorEditor::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (layout.rect ("brand", getLocalBounds()).contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor
+                                                                                       : juce::MouseCursor::NormalCursor);
 }
