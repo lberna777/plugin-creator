@@ -1,5 +1,5 @@
 #pragma once
-// Riduzione di rumore a compander, nello stile dei sistemi dell'epoca (B, C, S, dbx).
+// Riduzione di rumore a compander, nello stile dei sistemi dell'epoca (NR 1-3 a scorrimento, NR 4 a banda larga).
 // Codifica in registrazione, decodifica in riproduzione. La decodifica è l'inversa ESATTA della
 // codifica se il livello sul nastro è quello giusto: se la calibrazione di livello è sbagliata,
 // il decoder "insegue" male (mistracking), proprio come su una piastra non calibrata.
@@ -91,7 +91,7 @@ private:
     double gmax = 2.16, invThr = 250;
 };
 
-// Compander 2:1 a banda larga con enfasi (stile dbx II): niente fruscio, ma "pompa" se il nastro sbaglia.
+// Compander 2:1 a banda larga con enfasi (NR 4): niente fruscio, ma "pompa" se il nastro sbaglia.
 class BroadbandCompander
 {
 public:
@@ -126,7 +126,7 @@ private:
     double rmsCoeff = 0.001, msEnc = 0, msDec = 0;
 };
 
-// Selettore NR: 0 OFF · 1 B · 2 C · 3 S · 4 DBX. Livelli riferiti a 0 VU = -18 dBFS.
+// Selettore NR: 0 OFF · 1 NR 1 · 2 NR 2 · 3 NR 3 · 4 NR 4. Livelli riferiti a 0 VU = -18 dBFS.
 class NoiseReduction
 {
 public:
@@ -141,7 +141,7 @@ public:
         hfHigh.prepare (fs, true, 1500.0, 10.0, dB40);
         hfLow.prepare (fs, true, 1000.0, 10.0, dB60);
         lf.prepare (fs, false, 200.0, 10.0, 0.002);
-        dbx.prepare (fs);
+        wideband.prepare (fs);
     }
     int getMode() const { return mode; }
 
@@ -152,7 +152,7 @@ public:
             case 1: return hfHigh.encode (x);
             case 2: return hfLow.encode (hfHigh.encode (x));
             case 3: return lf.encode (hfLow.encode (hfHigh.encode (x)));
-            case 4: return dbx.encode (x);
+            case 4: return wideband.encode (x);
             default: return x;
         }
     }
@@ -163,7 +163,7 @@ public:
             case 1: return hfHigh.decode (y);
             case 2: return hfHigh.decode (hfLow.decode (y));
             case 3: return hfHigh.decode (hfLow.decode (lf.decode (y)));
-            case 4: return dbx.decode (y);
+            case 4: return wideband.decode (y);
             default: return y;
         }
     }
@@ -172,7 +172,7 @@ private:
     double fs = 48000;
     int mode = 0;
     SlidingStage hfHigh, hfLow, lf;
-    BroadbandCompander dbx;
+    BroadbandCompander wideband;
 };
 
 } // namespace c60
