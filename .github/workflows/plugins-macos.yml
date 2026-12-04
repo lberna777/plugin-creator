@@ -1,0 +1,88 @@
+name: Plugin macOS (AU + VST3 + auval)
+
+# ATMOS FORGE, Macchine Pisello, MIX COMPASS e VOCAL FORGE.
+# C-60, RSU-10 e Mikro Bridge hanno ancora i loro workflow dedicati (con pacchetto e pluginval).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Plugin-Creator/AtmosForge/**'
+      - 'Plugin-Creator/MacchinePisello/**'
+      - 'Plugin-Creator/MixCompass/**'
+      - 'Plugin-Creator/tools/**'
+      - 'Vocal-Chain-Creator/plugin/**'
+      - 'Vocal-Chain-Creator/tools/data/**'
+      - '.github/workflows/plugins-macos.yml'
+  pull_request:
+    paths:
+      - 'Plugin-Creator/AtmosForge/**'
+      - 'Plugin-Creator/MacchinePisello/**'
+      - 'Plugin-Creator/MixCompass/**'
+      - 'Plugin-Creator/tools/**'
+      - 'Vocal-Chain-Creator/plugin/**'
+      - 'Vocal-Chain-Creator/tools/data/**'
+      - '.github/workflows/plugins-macos.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ATMOS FORGE
+            dir: Plugin-Creator/AtmosForge
+            target: AtmosForge
+            tests: probe
+            test: ./build/probe_artefacts/Release/probe out/
+            auval: aumu Atfg Mypl
+          - name: Macchine Pisello
+            dir: Plugin-Creator/MacchinePisello
+            target: MacchinePisello
+            tests: synthtest
+            test: ./build/synthtest_artefacts/Release/synthtest test_out
+            auval: aumu Mcps Mypl
+          - name: MIX COMPASS
+            dir: Plugin-Creator/MixCompass
+            target: MixCompass
+            tests: analysis_test plugintest
+            test: ./build/analysis_test && ./build/plugintest_artefacts/Release/plugintest
+            auval: aufx Mxcp Mypl
+          - name: VOCAL FORGE
+            dir: Vocal-Chain-Creator/plugin
+            target: VocalForge
+            tests: vocalforge_parity vocalforge_selftest
+            test: >-
+              ./build/vocalforge_parity_artefacts/Release/vocalforge_parity
+              Vocal-Chain-Creator/tools/data/rules.json Vocal-Chain-Creator/examples
+              && ./build/vocalforge_selftest_artefacts/Release/vocalforge_selftest
+            auval: aufx Vfrg Mypl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configura (universal arm64 + x86_64)
+        run: cmake -S "${{ matrix.dir }}" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Compila AU, VST3 e test
+        run: cmake --build build --config Release --target ${{ matrix.target }}_AU ${{ matrix.target }}_VST3 ${{ matrix.tests }} -j 4
+
+      - name: Test
+        run: ${{ matrix.test }}
+
+      - name: Firma ad-hoc e installa l'AU
+        run: |
+          A="build/${{ matrix.target }}_artefacts/Release"
+          COMP=$(find "$A/AU" -maxdepth 1 -name '*.component' | head -1)
+          VST=$(find "$A/VST3" -maxdepth 1 -name '*.vst3' | head -1)
+          codesign --force --deep -s - "$COMP"
+          codesign --force --deep -s - "$VST"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$COMP" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+
+      - name: auval
+        run: auval -v ${{ matrix.auval }}
