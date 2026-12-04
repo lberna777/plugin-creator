@@ -131,8 +131,8 @@ Mappa controlli → funzioni (per il montaggio):
 | Knob grande sinistro | knob_large | RECORD LEVEL |
 | 5 knob piccoli | knob_small | PITCH · WOW · FLUTTER · HISS · AGE |
 | Knob grande destro + piccolo | knob_large / knob_small | OUTPUT · MIX |
-| Selettori | selector | NR (OFF/B/C/S/DBX) · TAPE (I/II/IV) · SPEED (4.76/9.5) |
-| Levette | toggle | HX PRO · AUTO GAIN · MONITOR (SOURCE/TAPE) |
+| Selettori | selector | NR (OFF/1/2/3/4) · TAPE (I/II/IV) · SPEED (4.76/9.5) |
+| Levette | toggle | DYN BIAS · AUTO GAIN · MONITOR (SOURCE/TAPE) |
 | Sportello calibrazione | trimmer ×2, button_sq ×2, LED ×2 | BIAS · AZIMUTH · CAL · AUTO AZ |
 | Display VFD | codice | meter L/R con picco, contatore, linea del nastro (collage), IN/OUT, indicatori |
 | Vano cassetta | cassette_typeX + reel_hub + nastro disegnato | bobine che girano col DAW, nastro che passa da una bobina all'altra |
