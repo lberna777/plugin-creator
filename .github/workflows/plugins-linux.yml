@@ -1,0 +1,74 @@
+name: Plugin Linux (build + test)
+
+# Compila e testa tutti i progetti su Linux: è la rete di sicurezza veloce ed economica.
+# Le build AU e auval restano su macOS (plugins-macos.yml e i workflow dei singoli plugin).
+on:
+  push:
+    branches: [main]
+    paths: ['Plugin-Creator/**', 'Vocal-Chain-Creator/**', '.github/workflows/plugins-linux.yml']
+  pull_request:
+    paths: ['Plugin-Creator/**', 'Vocal-Chain-Creator/**', '.github/workflows/plugins-linux.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ATMOS FORGE
+            dir: Plugin-Creator/AtmosForge
+            targets: AtmosForge_VST3 probe
+            test: ./build/probe_artefacts/Release/probe out/
+          - name: C-60
+            dir: Plugin-Creator/C60
+            targets: C60_VST3 C60Measure
+            test: ./build/C60Measure_artefacts/Release/C60Measure
+          - name: Macchine Pisello
+            dir: Plugin-Creator/MacchinePisello
+            targets: MacchinePisello_VST3 synthtest
+            test: ./build/synthtest_artefacts/Release/synthtest test_out
+          - name: Mikro Bridge
+            dir: Plugin-Creator/MikroBridge
+            targets: MikroBridge MikroCoreTests
+            test: ./build/MikroCoreTests
+          - name: MIX COMPASS
+            dir: Plugin-Creator/MixCompass
+            targets: MixCompass_VST3 analysis_test plugintest
+            test: ./build/analysis_test && ./build/plugintest_artefacts/Release/plugintest
+          - name: RSU-10
+            dir: Plugin-Creator/RSU10
+            targets: RSU10_VST3 RSU10Measure
+            test: ./build/RSU10Measure_artefacts/Release/RSU10Measure
+          - name: VOCAL FORGE
+            dir: Vocal-Chain-Creator/plugin
+            targets: VocalForge_VST3 vocalforge_parity vocalforge_selftest
+            test: >-
+              ./build/vocalforge_parity_artefacts/Release/vocalforge_parity
+              Vocal-Chain-Creator/tools/data/rules.json Vocal-Chain-Creator/examples
+              && ./build/vocalforge_selftest_artefacts/Release/vocalforge_selftest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dipendenze di sistema
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build xvfb \
+            libasound2-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev \
+            libcurl4-openssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfontconfig1-dev \
+            libfreetype-dev libudev-dev libusb-1.0-0-dev
+
+      - name: Configura
+        run: cmake -S "${{ matrix.dir }}" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compila
+        run: cmake --build build --target ${{ matrix.targets }} -j 4
+
+      - name: Test
+        run: |
+          Xvfb :99 -screen 0 1280x1024x24 &
+          export DISPLAY=:99
+          ${{ matrix.test }}
