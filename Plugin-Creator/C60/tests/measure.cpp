@@ -231,13 +231,13 @@ int main()
     check (allFinite, "nessun NaN/Inf (44.1/48/96/192 kHz, mono/stereo, blocchi 1..4096)");
 
     //--------------------------------------------------------------------------
-    std::printf ("\n== preset: fabbrica, programmi del DAW, utente, stato, piastra intatta ==\n");
+    std::printf ("\n== preset: fabbrica, utente, stato, piastra intatta ==\n");
     {
         Rig r (48000, 2, 512);
         auto& pm = r.p->presets;
         std::printf ("  %d preset di fabbrica\n", pm.numFactory());
         check (pm.numFactory() >= 15 && pm.numFactory() <= 20, "da 15 a 20 preset di fabbrica");
-        check (r.p->getNumPrograms() == pm.numFactory(), "programmi del DAW = preset di fabbrica");
+        check (r.p->getNumPrograms() == 1, "un solo programma del DAW (niente parametro programma nel VST3)");
         check (pm.currentIndex() == 0 && ! pm.isModified(), "un'istanza nuova parte dal preset Default, non modificato");
 
         // nomi unici, valori dentro il range e sul passo, ogni id esiste
@@ -266,7 +266,7 @@ int main()
             if (PresetManager::soundParams().contains (id)) deckSafe = false;
         r.setParam (ParamID::monitor, 1); r.setParam (ParamID::rec, 1); r.setParam (ParamID::pitch, 3.f);
         r.p->setPunchRange (1000, 2000);
-        r.p->setCurrentProgram (pm.numFactory() - 1);
+        pm.load (pm.numFactory() - 1);
         auto plain = [&] (const char* id) { auto* q = r.p->apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
         const auto d = r.p->getDeckState();
         deckSafe = deckSafe && plain (ParamID::monitor) == 1.f && plain (ParamID::rec) == 1.f
@@ -275,10 +275,10 @@ int main()
 
         // caricamento: valori applicati, programma corrente, non modificato
         const int last = pm.numFactory() - 1;
-        bool applied = r.p->getCurrentProgram() == last && pm.currentName() == pm.get (last).name && ! pm.isModified();
+        bool applied = pm.currentIndex() == last && pm.currentName() == pm.get (last).name && ! pm.isModified();
         for (auto& [id, v] : pm.get (last).values)
             if (std::abs (plain (id.toRawUTF8()) - v) > 0.06f) applied = false;
-        check (applied, "setCurrentProgram applica il preset e lo segna come corrente");
+        check (applied, "caricare un preset applica i valori e lo segna come corrente");
         r.setParam (ParamID::hiss, plain (ParamID::hiss) > 50 ? 10.f : 90.f);
         check (pm.isModified(), "girare un knob segna il preset come modificato");
 
@@ -288,7 +288,7 @@ int main()
         r.p->getStateInformation (mb);
         Rig r2 (48000, 2, 512);
         r2.p->setStateInformation (mb.getData(), (int) mb.getSize());
-        check (r2.p->presets.currentName() == pm.get (1).name && r2.p->getCurrentProgram() == 1
+        check (r2.p->presets.currentName() == pm.get (1).name && r2.p->presets.currentIndex() == 1
                    && ! r2.p->presets.isModified(), "lo stato del progetto ricorda il preset corrente");
 
         // avanti/indietro con giro
@@ -318,7 +318,7 @@ int main()
         for (int i = 0; i < pm.numFactory(); ++i)
         {
             Rig rp (48000, 2, 512);
-            rp.p->setCurrentProgram (i);
+            rp.p->presets.load (i);
             auto io = sine (2, 48000, 48000, 220, 0.5);
             rp.run (io, 512);
             for (int c = 0; c < 2; ++c)

@@ -27,11 +27,13 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    // Programmi del DAW = preset di fabbrica (i preset utente stanno nella barra dei preset).
-    int getNumPrograms() override { return juce::jmax (1, presets.numFactory()); }
-    int getCurrentProgram() override { const int i = presets.currentIndex(); return i >= 0 && i < presets.numFactory() ? i : 0; }
-    void setCurrentProgram (int i) override { if (i < presets.numFactory()) presets.load (i); }
-    const juce::String getProgramName (int i) override { return i < presets.numFactory() ? presets.get (i).name : juce::String(); }
+    // Un solo programma: i preset stanno nella barra dei preset. Con i preset esposti come programmi
+    // il VST3 aggiunge un parametro "programma" automatizzabile che, cambiando, sovrascrive gli
+    // altri parametri (pluginval 10 fallisce il ripristino dello stato).
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return presets.currentName(); }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
