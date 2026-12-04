@@ -20,29 +20,30 @@ private:
     int steps;
 };
 
-// Tasti (trasporto, larghi, quadrati): immagine su/giù + spia disegnata nella fessura.
+// Tasti (trasporto, larghi, quadrati), disegnati in codice dentro il foro della piastra:
+// il componente coincide col foro; il tasto ci sta dentro con una luce uniforme, ha una
+// faccia superiore satinata e un bordo frontale che si accorcia quando è premuto.
 class DeckKey : public juce::Button
 {
 public:
-    DeckKey (juce::Image up, juce::Image down, juce::Colour ledColour, juce::Rectangle<float> ledArea);
+    DeckKey (juce::Colour ledColour, juce::Rectangle<float> ledArea) : juce::Button ({}), led (ledColour), ledRel (ledArea) {}
     void paintButton (juce::Graphics&, bool over, bool down) override;
     std::function<float()> ledLevel;   // 0 spenta .. 1 accesa
+    float gap = 0.04f;                 // luce tra tasto e foro, frazione del lato corto
 private:
-    juce::Image upImg, downImg;
     juce::Colour led;
     juce::Rectangle<float> ledRel;
 };
 
-// Levetta: su = ON. L'immagine si aggancia al foro con un punto d'ancoraggio verticale.
+// Levetta a bilanciere che esce dalla fessura della piastra: su = ON. Disegnata in codice;
+// la leva nasce dall'estremità opposta della fessura e la oltrepassa, come sulle piastre vere.
 class DeckToggle : public juce::Button
 {
 public:
-    DeckToggle (juce::Image up, juce::Image down) : juce::Button ({}), upImg (up), downImg (down) { setClickingTogglesState (true); }
+    DeckToggle() : juce::Button ({}) { setClickingTogglesState (true); }
     void paintButton (juce::Graphics&, bool, bool) override;
-    float anchorUp = 0.72f, anchorDown = 0.28f;   // base della leva, frazione dell'altezza dell'immagine
-    int imageH = 0;                               // altezza dell'immagine (il componente è più alto)
-private:
-    juce::Image upImg, downImg;
+    juce::Rectangle<float> slot;   // fessura in coordinate locali (il componente è più grande)
+    float reach = 0.42f;           // quanto la leva supera la fessura, frazione della sua altezza
 };
 
 // Vano cassetta: perni che girano, nastro avvolto che passa da una bobina all'altra, vetro fumé.
@@ -117,7 +118,7 @@ public:
 private:
     void timerCallback() override;
     ImageKnob& addKnob (const char* paramId, juce::Image img, int steps = 0);
-    DeckKey& addKey (juce::Image up, juce::Image down, juce::Colour led, juce::Rectangle<float> ledArea);
+    DeckKey& addKey (juce::Colour led, juce::Rectangle<float> ledArea);
     void drawLabel (juce::Graphics&, const juce::String&, juce::Rectangle<int> under, float gap, juce::Justification = juce::Justification::centredTop);
 
     C60AudioProcessor& proc;
