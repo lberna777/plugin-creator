@@ -262,5 +262,12 @@
   "cy": 0.05138,
   "w": 0.21689,
   "h": 0.0336
+ },
+ "presetbar": {
+  "_comment": "finestrella dei preset sopra il display, nello spazio libero della piastra",
+  "x0": 0.4,
+  "y0": 0.018,
+  "x1": 0.76956,
+  "y1": 0.07
  }
 }

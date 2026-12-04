@@ -238,6 +238,7 @@ int main()
         std::printf ("  %d preset di fabbrica\n", pm.numFactory());
         check (pm.numFactory() >= 15 && pm.numFactory() <= 20, "da 15 a 20 preset di fabbrica");
         check (r.p->getNumPrograms() == pm.numFactory(), "programmi del DAW = preset di fabbrica");
+        check (pm.currentIndex() == 0 && ! pm.isModified(), "un'istanza nuova parte dal preset Default, non modificato");
 
         // nomi unici, valori dentro il range e sul passo, ogni id esiste
         bool namesOk = true, valuesOk = true;

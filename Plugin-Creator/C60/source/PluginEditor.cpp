@@ -379,7 +379,7 @@ void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
 //==============================================================================
 C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     : AudioProcessorEditor (p), proc (p), layout (BinaryData::layout_json, BinaryData::layout_jsonSize),
-      cassette (p), display (p)
+      cassette (p), display (p), presetBar (p.presets)
 {
     plate = C60_IMG (bg_plate_jpg);
 
@@ -486,6 +486,7 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     addAndMakeVisible (cassette);
     addAndMakeVisible (display);
     display.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (presetBar);
 
     const int w = (int) layout.number ("window/w", 1291), h = (int) layout.number ("window/h", 506);
     setResizable (true, true);
@@ -688,4 +689,5 @@ void C60AudioProcessorEditor::resized()
     cassette.setBounds (win);
     cassette.bodyInWindow = R ("cassette/body").toFloat().translated ((float) -win.getX(), (float) -win.getY());
     display.setBounds (R ("display"));
+    presetBar.setBounds (R ("presetbar"));
 }

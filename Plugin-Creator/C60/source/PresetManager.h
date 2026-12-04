@@ -45,6 +45,9 @@ public:
             for (auto* e : xml->getChildWithTagNameIterator ("C60Preset"))
                 factory.push_back (fromXml (*e, true, {}));
         rescanUserPresets();
+        // istanza nuova: i parametri sono ai default, cioè il primo preset di fabbrica ("Default")
+        if (! apvts.state.hasProperty (stateProperty) && ! factory.empty())
+            apvts.state.setProperty (stateProperty, factory.front().name, nullptr);
     }
 
     //==========================================================================
