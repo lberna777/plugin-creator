@@ -231,6 +231,103 @@ int main()
     check (allFinite, "nessun NaN/Inf (44.1/48/96/192 kHz, mono/stereo, blocchi 1..4096)");
 
     //--------------------------------------------------------------------------
+    std::printf ("\n== preset: fabbrica, programmi del DAW, utente, stato, piastra intatta ==\n");
+    {
+        Rig r (48000, 2, 512);
+        auto& pm = r.p->presets;
+        std::printf ("  %d preset di fabbrica\n", pm.numFactory());
+        check (pm.numFactory() >= 15 && pm.numFactory() <= 20, "da 15 a 20 preset di fabbrica");
+        check (r.p->getNumPrograms() == pm.numFactory(), "programmi del DAW = preset di fabbrica");
+
+        // nomi unici, valori dentro il range e sul passo, ogni id esiste
+        bool namesOk = true, valuesOk = true;
+        juce::StringArray names;
+        for (int i = 0; i < pm.numFactory(); ++i)
+        {
+            const auto& p = pm.get (i);
+            if (p.name.isEmpty() || names.contains (p.name)) namesOk = false;
+            names.add (p.name);
+            for (auto& [id, v] : p.values)
+            {
+                auto* prm = r.p->apvts.getParameter (id);
+                if (prm == nullptr || ! PresetManager::soundParams().contains (id)) { valuesOk = false; continue; }
+                const auto& range = prm->getNormalisableRange();
+                if (v < range.start || v > range.end) valuesOk = false;
+            }
+        }
+        check (namesOk, "nomi dei preset di fabbrica presenti e unici");
+        check (valuesOk, "valori dei preset di fabbrica validi (id esistenti, dentro il range)");
+
+        // un preset non tocca i comandi della piastra
+        bool deckSafe = true;
+        for (auto id : { ParamID::monitor, ParamID::rec, ParamID::autoPunch, ParamID::recMute, ParamID::fade,
+                         ParamID::pitch, ParamID::bypass })
+            if (PresetManager::soundParams().contains (id)) deckSafe = false;
+        r.setParam (ParamID::monitor, 1); r.setParam (ParamID::rec, 1); r.setParam (ParamID::pitch, 3.f);
+        r.p->setPunchRange (1000, 2000);
+        r.p->setCurrentProgram (pm.numFactory() - 1);
+        auto plain = [&] (const char* id) { auto* q = r.p->apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto d = r.p->getDeckState();
+        deckSafe = deckSafe && plain (ParamID::monitor) == 1.f && plain (ParamID::rec) == 1.f
+                   && std::abs (plain (ParamID::pitch) - 3.f) < 0.01f && d.in == 1000 && d.out == 2000;
+        check (deckSafe, "caricare un preset lascia stare MONITOR, REC, PITCH e i punti di punch");
+
+        // caricamento: valori applicati, programma corrente, non modificato
+        const int last = pm.numFactory() - 1;
+        bool applied = r.p->getCurrentProgram() == last && pm.currentName() == pm.get (last).name && ! pm.isModified();
+        for (auto& [id, v] : pm.get (last).values)
+            if (std::abs (plain (id.toRawUTF8()) - v) > 0.06f) applied = false;
+        check (applied, "setCurrentProgram applica il preset e lo segna come corrente");
+        r.setParam (ParamID::hiss, plain (ParamID::hiss) > 50 ? 10.f : 90.f);
+        check (pm.isModified(), "girare un knob segna il preset come modificato");
+
+        // il nome del preset viaggia con lo stato del progetto
+        pm.load (1);
+        juce::MemoryBlock mb;
+        r.p->getStateInformation (mb);
+        Rig r2 (48000, 2, 512);
+        r2.p->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (r2.p->presets.currentName() == pm.get (1).name && r2.p->getCurrentProgram() == 1
+                   && ! r2.p->presets.isModified(), "lo stato del progetto ricorda il preset corrente");
+
+        // avanti/indietro con giro
+        pm.load (0); pm.step (-1);
+        const bool wrapped = pm.currentIndex() == pm.size() - 1;
+        pm.step (1);
+        check (wrapped && pm.currentIndex() == 0, "preset precedente/successivo con giro");
+
+        // preset utente: salva, ritrova, ricarica, cancella
+        const juce::String testName = "zz C60 selftest " + juce::String (juce::Random::getSystemRandom().nextInt (1000000));
+        r.setParam (ParamID::wow, 77.f); r.setParam (ParamID::tape, 2);
+        juce::String err;
+        const bool saved = pm.saveUser (testName, err);
+        if (! saved) std::printf ("  errore: %s\n", err.toRawUTF8());
+        const int idx = pm.currentIndex();
+        pm.load (0);
+        const bool reloaded = idx >= pm.numFactory() && pm.load (idx) && std::abs (plain (ParamID::wow) - 77.f) < 0.06f
+                              && plain (ParamID::tape) == 2.f && ! pm.get (idx).factory;
+        std::printf ("  cartella utente: %s\n", PresetManager::userFolder().getFullPathName().toRawUTF8());
+        check (saved && reloaded, "preset utente salvato, ritrovato e ricaricato");
+        const int before = pm.size();
+        check (pm.deleteUser (idx) && pm.size() == before - 1 && pm.currentName().isEmpty(), "preset utente cancellato");
+        check (! pm.deleteUser (0), "i preset di fabbrica non si cancellano");
+
+        // ogni preset di fabbrica suona senza NaN
+        bool finite = true;
+        for (int i = 0; i < pm.numFactory(); ++i)
+        {
+            Rig rp (48000, 2, 512);
+            rp.p->setCurrentProgram (i);
+            auto io = sine (2, 48000, 48000, 220, 0.5);
+            rp.run (io, 512);
+            for (int c = 0; c < 2; ++c)
+                for (int n = 0; n < io.getNumSamples(); ++n)
+                    if (! std::isfinite (io.getSample (c, n))) finite = false;
+        }
+        check (finite, "tutti i preset di fabbrica elaborano senza NaN/Inf");
+    }
+
+    //--------------------------------------------------------------------------
     std::printf ("\n== CPU ==\n");
     {
         Rig r (48000, 2, 512);

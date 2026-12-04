@@ -39,7 +39,8 @@ C60AudioProcessor::C60AudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMS", createParameterLayout())
+      apvts (*this, nullptr, "PARAMS", createParameterLayout()),
+      presets (apvts, BinaryData::factory_presets_xml, BinaryData::factory_presets_xmlSize)
 {
     auto raw = [this] (const char* id) { return apvts.getRawParameterValue (id); };
     pInput = raw (ParamID::input);     pTape = raw (ParamID::tape);         pSpeed = raw (ParamID::speed);

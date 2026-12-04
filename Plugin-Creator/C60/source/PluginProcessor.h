@@ -4,6 +4,7 @@
 #include "dsp/NoiseReduction.h"
 #include "dsp/Playback.h"
 #include "dsp/TapeMedium.h"
+#include "PresetManager.h"
 
 class C60AudioProcessor : public juce::AudioProcessor
 {
@@ -26,10 +27,11 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // Programmi del DAW = preset di fabbrica (i preset utente stanno nella barra dei preset).
+    int getNumPrograms() override { return juce::jmax (1, presets.numFactory()); }
+    int getCurrentProgram() override { const int i = presets.currentIndex(); return i >= 0 && i < presets.numFactory() ? i : 0; }
+    void setCurrentProgram (int i) override { if (i < presets.numFactory()) presets.load (i); }
+    const juce::String getProgramName (int i) override { return i < presets.numFactory() ? presets.get (i).name : juce::String(); }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -60,6 +62,7 @@ public:
     const c60::TapeMedium& getTape() const { return tape; }
 
     juce::AudioProcessorValueTreeState apvts;
+    PresetManager presets;                              // dopo apvts: lo usa nel costruttore
     std::atomic<float> outLevelL { 0.f }, outLevelR { 0.f };
 
 private:
