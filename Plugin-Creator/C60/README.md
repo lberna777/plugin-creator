@@ -16,7 +16,7 @@ display fluorescente, sportello di calibrazione, tasti di trasporto piatti, fian
 ## Installazione
 
 Funziona su Mac con chip Apple (M1/M2/M3/M4) e Intel, macOS 11 o successivo.
-In Logic lo trovi in **Audio Units → MyPlugins → C-60**: va sul canale **Stereo Out** (il master).
+In Logic lo trovi in **Audio Units → BIG PRODUCTIONS → C-60**: va sul canale **Stereo Out** (il master).
 
 ### Metodo A — con l'installer già pronto (offline, consigliato)
 
@@ -58,7 +58,7 @@ plugin al sistema.
    cp "dist/Installa C-60.command" dist/LEGGIMI.txt ~/Desktop/C-60/
    bash ~/Desktop/C-60/"Installa C-60.command"
    ```
-4. (Facoltativo) verifica come fa Logic: `auval -v aufx Cs60 Mypl` deve finire con «AU VALIDATION SUCCEEDED».
+4. (Facoltativo) verifica come fa Logic: `auval -v aufx Cs60 BgPr` deve finire con «AU VALIDATION SUCCEEDED».
 
 ### Se Logic non lo vede
 

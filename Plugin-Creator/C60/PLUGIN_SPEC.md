@@ -2,10 +2,11 @@
 
 > Contratto del plugin. Identità e ID dei parametri si congelano prima del primo uso in un progetto.
 
-## 1. Identità — PROPOSTA, da confermare
+## 1. Identità — CONGELATA il 2026-12-04 (decisa da Lorenzo)
 - Nome prodotto: **C-60**
-- PLUGIN_CODE: **Cs60** · PLUGIN_MANUFACTURER_CODE: **Mypl** · COMPANY_NAME: **MyPlugins**
-- BUNDLE_ID: **com.myplugins.c60**
+- PLUGIN_CODE: **Cs60** · PLUGIN_MANUFACTURER_CODE: **BgPr** · COMPANY_NAME: **BIG PRODUCTIONS**
+- BUNDLE_ID: **com.bigproductions.c60**
+- Cambiarli dopo l'uscita fa sparire il plugin dai progetti di chi lo usa. Le build fino alla v0.2.0 avevano `Mypl`/MyPlugins: nei progetti fatti con quelle va reinserito.
 - Versione: **0.1.0** (CMake `project(VERSION)` = unica fonte)
 
 ## 2. Cosa fa

@@ -21,7 +21,7 @@ INSTALLAZIONE
    - FL Studio: Opzioni > Gestisci plugin > Trova plugin.
    - Ableton Live: Preferenze > Plug-in > Riesegui scansione.
    - Reaper: Opzioni > Preferenze > VST > Re-scan.
-4. Metti C-60 sul master: MyPlugins > C-60.
+4. Metti C-60 sul master: BIG PRODUCTIONS > C-60.
 
 
 PROVA SENZA DAW
