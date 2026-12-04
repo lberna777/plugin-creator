@@ -1,0 +1,34 @@
+C-60 — REGISTRATORE A CASSETTA PER IL MASTER BUS
+Plugin VST3 + programma autonomo — Windows 10/11 a 64 bit
+=========================================================
+
+COSA C'È IN QUESTA CARTELLA
+  C-60.vst3 .... il plugin per i programmi musicali (FL Studio, Ableton, Reaper, ...)
+  C-60.exe ..... lo stesso effetto come programma a sé, per provarlo senza DAW
+  LEGGIMI.txt .. questo file
+
+Build di prova: non è firmata, Windows può avvisare al primo avvio di C-60.exe
+(SmartScreen: "Ulteriori informazioni" > "Esegui comunque").
+
+
+INSTALLAZIONE
+-------------
+1. Estrai lo zip (tasto destro > Estrai tutto).
+2. Copia la cartella "C-60.vst3" in
+     C:\Program Files\Common Files\VST3\
+   (Windows chiede il permesso di amministratore: conferma).
+3. Apri il programma musicale e fai ripetere la scansione dei plugin:
+   - FL Studio: Opzioni > Gestisci plugin > Trova plugin.
+   - Ableton Live: Preferenze > Plug-in > Riesegui scansione.
+   - Reaper: Opzioni > Preferenze > VST > Re-scan.
+4. Metti C-60 sul master: MyPlugins > C-60.
+
+
+PROVA SENZA DAW
+---------------
+Doppio clic su C-60.exe: in alto "Options" sceglie la scheda audio e l'ingresso.
+
+
+DISINSTALLARE
+-------------
+Cancella la cartella C:\Program Files\Common Files\VST3\C-60.vst3
