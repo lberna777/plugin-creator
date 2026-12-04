@@ -39,10 +39,10 @@ Catena (nell'ordine fisico di un registratore):
   (-34 / -30 / -24 dB per I / II / IV), **FADE** = rampa ai punti di punch.
 - **MONITOR**: SOURCE = il mix passa dal vivo nel nastro (effetto); TAPE = senti il nastro registrato.
 - **PITCH** ±12 % in riproduzione (varispeed: il nastro scivola rispetto al DAW, come su una piastra vera).
-- **NR** B / C / S / DBX: codifica in registrazione, decodifica in riproduzione. Se la piastra non è
+- **NR** 1 / 2 / 3 / 4: codifica in registrazione, decodifica in riproduzione. Se la piastra non è
   calibrata il decoder insegue male (respiro sugli acuti), come nella realtà.
-- **HX Pro**: alleggerisce dinamicamente gli acuti forti in registrazione → più margine sugli acuti.
-- **CAL** (stile Nakamichi ABLE / Revox): calibra livello, bias e azimut per il tipo di nastro corrente;
+- **Dynamic Bias**: alleggerisce dinamicamente gli acuti forti in registrazione → più margine sugli acuti.
+- **CAL**: calibra livello, bias e azimut per il tipo di nastro corrente;
   una piastra nuova non è calibrata. **AZIMUTH** trimmer, **AUTO AZ** (stile NAAC del Dragon).
 - **REC MUTE** registra silenzio · **MEMO** azzera il contagiri · **ERASE** cancella tutto · **EXPORT** WAV 24 bit.
 - Il nastro si salva **dentro il progetto** (FLAC 24 bit, solo la parte usata).
@@ -68,8 +68,8 @@ Catena (nell'ordine fisico di un registratore):
 | recmute  | Rec Mute | bool  | on/off | off | – |
 | fade     | Fade     | float | 0…500 ms | 20 | – |
 | pitch    | Pitch    | float | -12…+12 % | 0 | sì |
-| nr       | NR       | choice | Off / B / C / S / DBX | Off | – |
-| hxpro    | HX Pro   | bool  | on/off | on | – |
+| nr       | NR       | choice | Off / NR 1 / NR 2 / NR 3 / NR 4 | Off | – |
+| hxpro    | Dynamic Bias | bool  | on/off | on | id storico, non rinominare |
 | azimuth  | Azimuth  | float | -30…+30 µs | 0 | per blocco |
 | autoaz   | Auto Azimuth | bool | on/off | off | – |
 
@@ -83,7 +83,7 @@ Catena (nell'ordine fisico di un registratore):
 - **THD 1 kHz** a -12 dBFS: Type I 1,2 % · II 0,8 % · IV 0,45 %. A 0 dBFS: 8,3 / 4,9 / 1,6 %.
 - **Compressione acuti** (10 kHz a 0 dBFS): Type I -7,2 dB · II -3,2 dB.
 - **Fruscio** default (30 %): -70 dBFS RMS Type I, -73 Type II.
-- **Wow & flutter** default: 0,10 % RMS, 0,31 % picco (piastra discreta). Al massimo: 0,48 % RMS (walkman stanco).
+- **Wow & flutter** default: 0,10 % RMS, 0,31 % picco (piastra discreta). Al massimo: 0,48 % RMS (lettore portatile stanco).
 - **Robustezza**: 44,1/48/96/192 kHz, mono/stereo, blocchi 1…4096, parametri estremi e cambi a caldo: nessun NaN.
 - **pluginval --strictness-level 10** (VST3, Linux): SUCCESS.
 - **CPU**: ~8 % di un core (stereo 48 kHz).
@@ -98,5 +98,5 @@ Catena (nell'ordine fisico di un registratore):
 - Linux: VST3 + Standalone (sviluppo e test).
 
 ## 8. Possibili v2
-- Dolby B/C (encode in registrazione, decode in riproduzione, con l'errore di tracking tipico).
-- Crosstalk tra tracce, rumore di modulazione, preset "piastra hi-fi / walkman / autoradio".
+- NR 1/NR 2 (encode in registrazione, decode in riproduzione, con l'errore di tracking tipico).
+- Crosstalk tra tracce, rumore di modulazione, preset "piastra hi-fi / lettore portatile / autoradio".

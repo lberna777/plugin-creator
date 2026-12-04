@@ -8,9 +8,8 @@ testina di cancellazione ai punti di punch.
 
 ![C-60](ui/render_v0.2.0.png)
 
-L'interfaccia è un *best of* modulare delle piastre più celebri: vano cassetta stile Nakamichi RX-505,
-display fluorescente stile Pioneer / Sony ES, sportello di calibrazione stile Nakamichi 1000ZXL / Revox
-B215, tasti piatti stile Revox, fianchi in noce stile Sony ES.
+L'interfaccia è un *best of* modulare delle piastre hi-fi degli anni '80: vano cassetta con finestra fumé,
+display fluorescente, sportello di calibrazione, tasti di trasporto piatti, fianchi in noce.
 
 ---
 
@@ -86,9 +85,9 @@ Il segnale segue lo stesso percorso di un registratore a tre testine:
 | # | Stadio | Cosa emula |
 |---|---|---|
 | 1 | **Record Level** | quanto "caldo" entra sul nastro |
-| 2 | **Codifica NR** | Dolby-style B / C / S o dbx, prima del nastro |
+| 2 | **Codifica NR** | compander NR 1 / NR 2 / NR 3 (a scorrimento) o NR 4 (banda larga), prima del nastro |
 | 3 | **Pre-enfasi IEC** | EQ di registrazione: 120 µs (Type I) o 70 µs (Type II / IV), +10 dB sugli acuti |
-| 4 | **HX Pro** | alleggerisce dinamicamente gli acuti forti → più margine sugli acuti |
+| 4 | **Dynamic Bias** | alleggerisce dinamicamente gli acuti forti → più margine sugli acuti |
 | 5 | **Isteresi magnetica** | modello fisico Jiles-Atherton (RK2), sovracampionato ×4 |
 | 6 | **Nastro** | testina di cancellazione + testina di registrazione, a passate, 10 minuti |
 | 7 | **Trasporto** | wow (0,55 Hz + deriva), flutter (capstan 6,3 Hz, pinch roller 11,7 Hz), azimut |
@@ -122,7 +121,7 @@ La latenza (~6 ms) è dichiarata al DAW, che la compensa.
 |---|---|---|
 | **RECORD LEVEL** | -18…+18 dB | Livello verso il nastro. Più alto = più saturazione e più compressione degli acuti. |
 | **OUTPUT** | -18…+18 dB | Livello d'uscita. |
-| **PITCH** | ±12 % | Varispeed in riproduzione (stile Tascam 122): il nastro scivola rispetto al DAW. |
+| **PITCH** | ±12 % | Varispeed in riproduzione: il nastro scivola rispetto al DAW. |
 | **WOW** | 0…100 % | Oscillazione lenta di velocità (0,1 % RMS al default, come una piastra discreta). |
 | **FLUTTER** | 0…100 % | Oscillazione veloce di velocità. |
 | **HISS** | 0…100 % | Fruscio del nastro (≈ -70 dBFS al default). |
@@ -133,7 +132,7 @@ La latenza (~6 ms) è dichiarata al DAW, che la compensa.
 
 | Selettore | Posizioni | Funzione |
 |---|---|---|
-| **NR** | OFF · B · C · S · DBX | Riduzione di rumore a compander. Se la piastra non è calibrata il decoder "insegue male" (respiro sugli acuti), come nella realtà. |
+| **NR** | OFF · 1 · 2 · 3 · 4 | Riduzione di rumore a compander: 1-3 a scorrimento sugli acuti, sempre più profonde; 4 a banda larga 2:1 (zero fruscio, ma pompa). Se la piastra non è calibrata il decoder "insegue male" (respiro sugli acuti), come nella realtà. |
 | **TAPE** | I · II · IV | Ferro / cromo / metallo: EQ, saturazione, headroom, fruscio e cassetta nel vano cambiano. |
 | **SPEED** | 4.76 · 9.5 | Velocità normale o doppia: più acuti, meno wow & flutter, head bump più in alto. |
 
@@ -143,7 +142,7 @@ Clic su un selettore = posizione successiva; trascinando si sceglie la posizione
 
 | Levetta | Funzione |
 |---|---|
-| **HX PRO** | Dynamic bias (Dolby HX Pro): acuti più puliti a livelli alti. |
+| **DYN BIAS** | Bias dinamico: acuti più puliti a livelli alti. |
 | **AUTO GAIN** | L'uscita compensa il Record Level: alzi la saturazione senza alzare il volume. |
 | **MONITOR** | **SOURCE** = il mix passa dal vivo nel nastro (effetto). **TAPE** = senti il nastro registrato. |
 
@@ -153,8 +152,8 @@ Clic su un selettore = posizione successiva; trascinando si sceglie la posizione
 |---|---|
 | **BIAS** (trimmer) | Sotto-bias = più distorsione e più acuti; sovra-bias = più pulito e più scuro. |
 | **AZIMUTH** (trimmer) | Angolo della testina: fuori asse gli acuti si cancellano in mono. |
-| **CAL** | Calibrazione automatica (stile Nakamichi ABLE / Revox B215) di livello, bias e azimut per il nastro inserito. Una piastra nuova non è calibrata: la spia lampeggia finché non premi CAL. |
-| **AUTO AZ** | Correzione automatica dell'azimut in riproduzione (stile Nakamichi Dragon NAAC). |
+| **CAL** | Calibrazione automatica di livello, bias e azimut per il nastro inserito. Una piastra nuova non è calibrata: la spia lampeggia finché non premi CAL. |
+| **AUTO AZ** | Correzione automatica dell'azimut in riproduzione. |
 | **MEMO** | Azzera il contagiri alla posizione attuale. |
 
 ### Display
@@ -162,7 +161,7 @@ Clic su un selettore = posizione successiva; trascinando si sceglie la posizione
 - **Meter L/R** con tenuta del picco, -40…+6 dB.
 - **Contagiri** a 7 segmenti (minuti:secondi, relativo a MEMO).
 - **Linea del nastro**: i 10 minuti con le passate registrate a colori (il collage), i punti IN / OUT e la testina.
-- **Indicatori**: REC, SOURCE / TAPE, tipo di nastro, velocità, NR, HX PRO, AUTO PUNCH, CAL, AUTO AZ, PITCH.
+- **Indicatori**: REC, SOURCE / TAPE, tipo di nastro, velocità, NR, DYN BIAS, AUTO PUNCH, CAL, AUTO AZ, PITCH.
 
 ### Preset (barra sopra il display)
 
@@ -208,18 +207,7 @@ Ai punti di punch senti i difetti di una piastra vera: un attimo di sovrapposizi
 
 ## Reference
 
-Funzioni e grafica prese dalle piastre più celebri (ricerca completa in [`RICERCA_PIASTRE.md`](RICERCA_PIASTRE.md)):
-
-| Piastra | Cosa ha dato al C-60 |
-|---|---|
-| Nakamichi Dragon | AUTO AZ (NAAC), meter a picco, frontale nero |
-| Nakamichi RX-505 | vano cassetta |
-| Nakamichi 1000ZXL | calibrazione ABLE → CAL, sportello |
-| Revox B215 | calibrazione automatica con memorie, tasti di trasporto |
-| Pioneer CT-93 / Sony ES | display fluorescente, HX Pro, Dolby S, SOURCE/TAPE (tre testine) |
-| Tascam 122MKIII | PITCH ±12 % |
-| TEAC / Technics | dbx, contagiri in tempo reale |
-| Sony ES | fianchi in noce |
+Funzioni e grafica ispirate alle piastre hi-fi degli anni '70-'90 (note di ricerca in [`RICERCA_PIASTRE.md`](RICERCA_PIASTRE.md)).
 
 Il canale YouTube **MVVblog** (Marco Valleggi) è stato il punto di partenza per la scelta dei modelli.
 
@@ -241,5 +229,5 @@ cmake --build build --target C60_VST3 C60Measure                  # Linux
 ./build/C60Measure_artefacts/Release/C60Measure                   # banco di misura
 ```
 
-Note: "Dolby", "dbx", "HX Pro", "Nakamichi", "Revox" ecc. sono marchi dei rispettivi proprietari;
-il C-60 ne emula il comportamento a scopo personale e non è affiliato a loro.
+Nota: il C-60 emula il comportamento generico delle piastre a cassetta; non usa tecnologie con licenza e
+non è affiliato ad alcun produttore. I marchi citati nelle note di ricerca appartengono ai rispettivi proprietari.

@@ -364,16 +364,27 @@ void VfdDisplay::drawIndicators (juce::Graphics& g, juce::Rectangle<float> r)
         { "TAPE",       v (ParamID::monitor) > 0.5f, vfdCyan },
         { type == 0 ? "TYPE I" : type == 1 ? "TYPE II" : "TYPE IV", true, vfdCyan },
         { v (ParamID::speed) > 0.5f ? "9.5" : "4.76", true, vfdCyan },
-        { nr == 0 ? "NR OFF" : nr == 4 ? "DBX" : "NR " + juce::String::charToString ("BCS"[nr - 1]), nr != 0, vfdCyan },
-        { "HX PRO",     v (ParamID::hxPro) > 0.5f, vfdCyan },
+        { nr == 0 ? juce::String ("NR OFF") : "NR " + juce::String (nr), nr != 0, vfdCyan },
+        { "DYN BIAS",   v (ParamID::dynBias) > 0.5f, vfdCyan },
         { "AUTO PUNCH", v (ParamID::autoPunch) > 0.5f, vfdAmber },
         { "CAL",        calBusy ? blinkOn : d.calibrated, vfdAmber },
         { "AUTO AZ",    v (ParamID::autoAz) > 0.5f, vfdCyan },
         { "PITCH",      std::abs (v (ParamID::pitch)) > 0.05f, vfdAmber },
     };
-    const float w = r.getWidth() / (float) std::size (items);
+    // Un'unica altezza per tutte le scritte: lo spazio di ognuna è proporzionale alla sua larghezza,
+    // così le etichette lunghe (AUTO PUNCH, DYN BIAS) non diventano minuscole.
+    const float maxH = r.getHeight() * 0.5f, gap = maxH * 0.8f;
+    float textW = 0;
     for (auto& it : items)
-        glowText (g, it.text, r.removeFromLeft (w), it.on ? it.col : it.col.withAlpha (0.1f), juce::jmin (r.getHeight() * 0.5f, w / (float) juce::jmax (4, it.text.length()) * 1.45f));
+        textW += juce::GlyphArrangement::getStringWidth (juce::FontOptions (maxH, juce::Font::bold), it.text);
+    const float spare = r.getWidth() - gap * (float) std::size (items);
+    const float scale = juce::jmin (1.0f, spare / juce::jmax (1.0f, textW));
+    const float h = maxH * scale, pad = (r.getWidth() - textW * scale) / (float) std::size (items);
+    for (auto& it : items)
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (juce::FontOptions (h, juce::Font::bold), it.text) + pad;
+        glowText (g, it.text, r.removeFromLeft (w), it.on ? it.col : it.col.withAlpha (0.1f), h);
+    }
 }
 
 //==============================================================================
@@ -393,7 +404,7 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     addKnob (ParamID::azimuth, C60_IMG (trimmer_png));
 
     // levette
-    for (auto id : { ParamID::hxPro, ParamID::autoGain, ParamID::monitor })
+    for (auto id : { ParamID::dynBias, ParamID::autoGain, ParamID::monitor })
     {
         auto* t = toggles.add (new DeckToggle (C60_IMG (toggle_up_png), C60_IMG (toggle_down_png)));
         addAndMakeVisible (t);
@@ -450,14 +461,14 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     eraseKey->onClick    = [this]
     {
         flash[eraseKey] = 0.4;
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Cancellare il nastro?",
-                                            "Tutte le registrazioni andranno perse.", "Cancella", "Annulla", this,
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Erase the tape?",
+                                            "All recordings will be lost.", "Erase", "Cancel", this,
                                             juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) proc.eraseTape(); }));
     };
     exportKey->onClick = [this]
     {
         flash[exportKey] = 0.4;
-        chooser = std::make_unique<juce::FileChooser> ("Esporta il nastro (WAV 24 bit)",
+        chooser = std::make_unique<juce::FileChooser> ("Export the tape (24-bit WAV)",
                                                        juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("C-60 tape.wav"), "*.wav");
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -467,21 +478,21 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
                                   if (f == juce::File()) return;
                                   juce::String err;
                                   if (! proc.exportTape (f.withFileExtension ("wav"), err))
-                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Esportazione", err);
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Export", err);
                               });
     };
 
-    recKey->setTooltip ("REC: arma la registrazione. Registra quando il DAW è in play.");
-    punchInKey->setTooltip ("PUNCH IN: fissa il punto IN alla posizione attuale.");
-    punchOutKey->setTooltip ("PUNCH OUT: fissa il punto OUT alla posizione attuale.");
-    autoPunchKey->setTooltip ("AUTO PUNCH: registra solo tra IN e OUT.");
-    recMuteKey->setTooltip ("REC MUTE: registra silenzio.");
-    undoKey->setTooltip ("UNDO: annulla l'ultima passata.");
-    eraseKey->setTooltip ("ERASE: cancella tutto il nastro.");
-    exportKey->setTooltip ("EXPORT: salva il nastro come WAV, come si sente in TAPE.");
-    calKey->setTooltip ("CAL: calibra livello, bias e azimut per il nastro inserito.");
-    autoAzKey->setTooltip ("AUTO AZ: correzione automatica dell'azimut.");
-    memoKey->setTooltip ("MEMO: azzera il contagiri qui.");
+    recKey->setTooltip ("REC: arm recording. Records while the DAW is playing.");
+    punchInKey->setTooltip ("PUNCH IN: set the IN point at the current position.");
+    punchOutKey->setTooltip ("PUNCH OUT: set the OUT point at the current position.");
+    autoPunchKey->setTooltip ("AUTO PUNCH: record only between IN and OUT.");
+    recMuteKey->setTooltip ("REC MUTE: record silence.");
+    undoKey->setTooltip ("UNDO: undo the last pass.");
+    eraseKey->setTooltip ("ERASE: erase the whole tape.");
+    exportKey->setTooltip ("EXPORT: save the tape as a WAV file, as heard in TAPE mode.");
+    calKey->setTooltip ("CAL: calibrate level, bias and azimuth for the loaded tape.");
+    autoAzKey->setTooltip ("AUTO AZ: automatic azimuth correction.");
+    memoKey->setTooltip ("MEMO: reset the counter here.");
 
     addAndMakeVisible (cassette);
     addAndMakeVisible (display);
@@ -582,7 +593,7 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
         drawLabel (g, text, R (path), gapKey);
 
     const float aUp = layout.number ("style/toggleAnchorUp", 0.72f), aDown = layout.number ("style/toggleAnchorDown", 0.28f);
-    for (auto [path, text] : { std::pair { "toggles/hxpro", "HX PRO" }, std::pair { "toggles/autogain", "AUTO GAIN" }, std::pair { "toggles/monitor", "MONITOR" } })
+    for (auto [path, text] : { std::pair { "toggles/hxpro", "DYN BIAS" }, std::pair { "toggles/autogain", "AUTO GAIN" }, std::pair { "toggles/monitor", "MONITOR" } })
     {
         auto r = R (path);
         const int cy = r.getCentreY(), h = r.getHeight();
@@ -599,7 +610,7 @@ void C60AudioProcessorEditor::paint (juce::Graphics& g)
 
     // posizioni dei selettori attorno al knob
     const float selR = layout.number ("style/selectorRadius") * getHeight();
-    for (auto [path, names] : { std::pair { "selectors/nr", juce::StringArray { "OFF", "B", "C", "S", "DBX" } },
+    for (auto [path, names] : { std::pair { "selectors/nr", juce::StringArray { "OFF", "1", "2", "3", "4" } },
                                 std::pair { "selectors/tape", juce::StringArray { "I", "II", "IV" } },
                                 std::pair { "selectors/speed", juce::StringArray { "4.76", "9.5" } } })
     {
@@ -668,7 +679,7 @@ void C60AudioProcessorEditor::resized()
 
     // levette: la base della leva cade sul centro del foro in entrambe le posizioni
     const float aUp = layout.number ("style/toggleAnchorUp", 0.72f), aDown = layout.number ("style/toggleAnchorDown", 0.28f);
-    for (auto [id, path] : { std::pair { ParamID::hxPro, "toggles/hxpro" }, std::pair { ParamID::autoGain, "toggles/autogain" },
+    for (auto [id, path] : { std::pair { ParamID::dynBias, "toggles/hxpro" }, std::pair { ParamID::autoGain, "toggles/autogain" },
                              std::pair { ParamID::monitor, "toggles/monitor" } })
     {
         auto r = R (path);

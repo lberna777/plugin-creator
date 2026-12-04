@@ -3,7 +3,7 @@
 #include "Params.h"
 
 // Catena (come un vero registratore a tre testine, agganciato alla timeline del DAW):
-//  REGISTRAZIONE: in → livello → codifica NR → pre-enfasi → HX Pro → [×4: isteresi] → sensibilità del nastro
+//  REGISTRAZIONE: in → livello → codifica NR → pre-enfasi → dynamic bias → [×4: isteresi] → sensibilità del nastro
 //  NASTRO:        testina di cancellazione (in anticipo di ~60 ms) + testina di registrazione, a passate
 //  MONITOR:       SOURCE = la registrazione dal vivo · TAPE = il nastro letto alla posizione del DAW (± pitch)
 //  RIPRODUZIONE:  trasporto (wow/flutter, azimut) → fruscio → dropout → basse → acuti → bias → de-enfasi → decodifica NR
@@ -49,7 +49,7 @@ C60AudioProcessor::C60AudioProcessor()
     pAutoGain = raw (ParamID::autoGain); pMix = raw (ParamID::mix);         pBypass = raw (ParamID::bypass);
     pMonitor = raw (ParamID::monitor); pRec = raw (ParamID::rec);           pAutoPunch = raw (ParamID::autoPunch);
     pRecMute = raw (ParamID::recMute); pFade = raw (ParamID::fade);         pPitch = raw (ParamID::pitch);
-    pNr = raw (ParamID::nr);           pHx = raw (ParamID::hxPro);          pAzimuth = raw (ParamID::azimuth);
+    pNr = raw (ParamID::nr);           pHx = raw (ParamID::dynBias);          pAzimuth = raw (ParamID::azimuth);
     pAutoAz = raw (ParamID::autoAz);
     bypassParam = dynamic_cast<juce::AudioParameterBool*> (apvts.getParameter (ParamID::bypass));
 }
@@ -283,7 +283,7 @@ void C60AudioProcessor::processChunk (float* const* ch, int numCh, int n, bool p
     play.setChunk (ageNow, biasNow, ageHfLoss, biasShelfDb, biasShelfHz);
     for (int c = 0; c < maxCh; ++c) hyst[c].setParams (f.sat, f.width + biasWidthAmount * biasNow);
 
-    // 1) elettronica di registrazione: livello, NR, pre-enfasi, HX Pro (alleggerisce gli acuti forti)
+    // 1) elettronica di registrazione: livello, NR, pre-enfasi, dynamic bias (alleggerisce gli acuti forti)
     const bool hx = pHx->load() > 0.5f;
     constexpr int ringMask = hxRingSize - 1;
     for (int c = 0; c < numCh; ++c)
@@ -326,7 +326,7 @@ void C60AudioProcessor::processChunk (float* const* ch, int numCh, int n, bool p
         os->processSamplesDown (block);
     }
 
-    // 3) HX Pro: restituisce gli acuti tolti (guadagno ritardato della latenza del sovracampionamento)
+    // 3) dynamic bias: restituisce gli acuti tolti (guadagno ritardato della latenza del sovracampionamento)
     for (int c = 0; c < numCh; ++c)
     {
         float* y = chunkBuf.getWritePointer (c);
@@ -448,7 +448,7 @@ C60AudioProcessor::Deck C60AudioProcessor::getDeckState() const
 bool C60AudioProcessor::exportTape (const juce::File& file, juce::String& error)
 {
     const int64_t used = tape.used();
-    if (used <= 0) { error = "Il nastro è vuoto."; return false; }
+    if (used <= 0) { error = "The tape is empty."; return false; }
 
     const double sr = tape.sampleRate();
     const int nch = tape.channels();
@@ -473,10 +473,10 @@ bool C60AudioProcessor::exportTape (const juce::File& file, juce::String& error)
 
     file.deleteFile();
     std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
-    if (stream == nullptr) { error = "Non riesco a scrivere " + file.getFullPathName(); return false; }
+    if (stream == nullptr) { error = "Cannot write " + file.getFullPathName(); return false; }
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.get(), sr, (unsigned) nch, 24, {}, 0));
-    if (writer == nullptr) { error = "Impossibile creare il WAV."; return false; }
+    if (writer == nullptr) { error = "Could not create the WAV file."; return false; }
     stream.release();   // ora appartiene al writer
 
     constexpr int block = 4096;
