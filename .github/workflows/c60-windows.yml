@@ -33,9 +33,11 @@ jobs:
         run: |
           Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pv.zip
           Expand-Archive pv.zip -DestinationPath pv
-          ./pv/pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests --output-dir pv-log `
-            build/C60_artefacts/Release/VST3/C-60.vst3
-          if ($LASTEXITCODE -ne 0) { Get-ChildItem pv-log | Get-Content; exit $LASTEXITCODE }
+          # pluginval.exe è un'app GUI: PowerShell non la aspetta, serve Start-Process -Wait per l'exit code
+          $p = Start-Process -FilePath pv/pluginval.exe -NoNewWindow -Wait -PassThru -ArgumentList `
+            '--strictness-level', '10', '--validate-in-process', '--skip-gui-tests', `
+            'build/C60_artefacts/Release/VST3/C-60.vst3'
+          exit $p.ExitCode
 
       - name: Pacchetto
         run: |
