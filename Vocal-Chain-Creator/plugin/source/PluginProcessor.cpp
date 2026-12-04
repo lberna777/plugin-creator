@@ -703,7 +703,7 @@ bool VocalForgeProcessor::finishListeningIfReady()
     measurement.valid    = true;
     measurement.peakDbfs = juce::Decibels::gainToDecibels (peaks[rank], -100.0f);
     measurement.rmsDbfs  = juce::Decibels::gainToDecibels (
-        static_cast<float> (std::sqrt (listenVoicedSumSquares / juce::jmax<juce::int64> (1, listenVoicedSamples))), -100.0f);
+        static_cast<float> (std::sqrt (listenVoicedSumSquares / std::max<juce::int64> (1, listenVoicedSamples))), -100.0f);
     measurement.seconds  = static_cast<double> (listenVoicedSamples) / juce::jmax (1.0, getSampleRate());
     listenState.store (static_cast<int> (ListenState::idle));
 
