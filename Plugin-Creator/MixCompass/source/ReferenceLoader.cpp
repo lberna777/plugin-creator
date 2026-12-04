@@ -80,7 +80,7 @@ std::unique_ptr<ReferenceTrack> ReferenceLoader::load (const juce::File& file, d
         return nullptr;
     }
 
-    const auto length = (int) juce::jmin<juce::int64> (reader->lengthInSamples, (juce::int64) std::numeric_limits<int>::max() / 2);
+    const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) std::numeric_limits<int>::max() / 2);
     if (length <= 0 || reader->sampleRate <= 0)
     {
         error = "Il file è vuoto.";
