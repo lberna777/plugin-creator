@@ -34,7 +34,7 @@ public:
         static const juce::StringArray ids { ParamID::input, ParamID::tape, ParamID::speed, ParamID::bias,
                                              ParamID::wow, ParamID::flutter, ParamID::hiss, ParamID::age,
                                              ParamID::output, ParamID::autoGain, ParamID::mix, ParamID::nr,
-                                             ParamID::hxPro, ParamID::azimuth, ParamID::autoAz };
+                                             ParamID::dynBias, ParamID::azimuth, ParamID::autoAz };
         return ids;
     }
 

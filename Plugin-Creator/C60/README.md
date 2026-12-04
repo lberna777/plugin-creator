@@ -169,7 +169,7 @@ Clic su un selettore = posizione successiva; trascinando si sceglie la posizione
   Lo-Fi, User), con *Save As…*, *Delete* (solo preset utente) e *Open Preset Folder*. **SAVE** salva i
   valori attuali come preset utente. L'asterisco dopo il nome = preset modificato.
 - Un preset contiene **solo il suono**: record level, tape, speed, bias, wow, flutter, hiss, age, output,
-  auto gain, mix, NR, HX Pro, azimuth, auto az. Non tocca **mai** il nastro registrato, i punti IN/OUT,
+  auto gain, mix, NR, Dynamic Bias, azimuth, auto az. Non tocca **mai** il nastro registrato, i punti IN/OUT,
   il contagiri, REC, MONITOR, AUTO PUNCH, REC MUTE, FADE e PITCH.
 - Fabbrica: `source/presets/factory_presets.xml` (in BinaryData, si modifica lì). Utente: un file
   `.c60preset` (XML) per preset in `~/Library/Audio/Presets/<produttore>/C-60` (macOS),
