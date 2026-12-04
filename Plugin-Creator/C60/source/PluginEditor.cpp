@@ -604,7 +604,7 @@ void AboutPanel::paint (juce::Graphics& g)
 //==============================================================================
 C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     : AudioProcessorEditor (p), proc (p), layout (BinaryData::layout_json, BinaryData::layout_jsonSize),
-      cassette (p), display (p)
+      cassette (p), display (p), presetBar (p.presets)
 {
     setLookAndFeel (&lnf);
     plate = C60_IMG (bg_plate_jpg);
@@ -710,6 +710,7 @@ C60AudioProcessorEditor::C60AudioProcessorEditor (C60AudioProcessor& p)
     addAndMakeVisible (cassette);
     addAndMakeVisible (display);
     display.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (presetBar);
     about.setComponentID ("about");
     addChildComponent (about);   // ultimo: sta sopra a tutto
 
@@ -924,6 +925,7 @@ void C60AudioProcessorEditor::resized()
     cassette.setBounds (win);
     cassette.bodyInWindow = R ("cassette/body").toFloat().translated ((float) -win.getX(), (float) -win.getY());
     display.setBounds (R ("display"));
+    presetBar.setBounds (R ("presetbar"));
 
     lnf.popupFontH = layout.number ("style/popupH", 0.03f) * (float) getHeight();
     about.setBounds (area);

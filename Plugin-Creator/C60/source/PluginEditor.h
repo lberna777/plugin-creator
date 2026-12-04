@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "Layout.h"
+#include "PresetBar.h"
 
 // UI fotorealistica: piastra inerte (bg_plate) + asset mobili Gemini + tutto ciò che cambia stato
 // disegnato in codice (display VFD, spie, nastro, etichette). Posizioni da layout.json.
@@ -139,6 +140,7 @@ private:
 
     CassetteView cassette;
     VfdDisplay display;
+    PresetBar presetBar;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TooltipWindow tooltips { this, 600 };
     AboutPanel about { layout };

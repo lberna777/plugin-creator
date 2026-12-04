@@ -25,9 +25,9 @@ else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG        8.0.4
+        GIT_TAG        8.0.8
         GIT_SHALLOW    TRUE)
-    message(STATUS "VOCAL FORGE: scarico JUCE 8.0.4 (solo la prima volta)")
+    message(STATUS "VOCAL FORGE: scarico JUCE 8.0.8 (solo la prima volta)")
     FetchContent_MakeAvailable(JUCE)
 endif()
 

@@ -327,5 +327,12 @@
    "y1": 0.82
   }
  },
- "_comment_holes": "keys, widekeys, cal/calbtn|autoaz|memo e toggles = FORO della piastra misurato (corpo scuro, senza guide laterali). Tasti e levette si disegnano dentro."
+ "_comment_holes": "keys, widekeys, cal/calbtn|autoaz|memo e toggles = FORO della piastra misurato (corpo scuro, senza guide laterali). Tasti e levette si disegnano dentro.",
+ "presetbar": {
+  "_comment": "finestrella dei preset sopra il display, nello spazio libero della piastra",
+  "x0": 0.4,
+  "y0": 0.018,
+  "x1": 0.76956,
+  "y1": 0.07
+ }
 }

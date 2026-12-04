@@ -16,5 +16,5 @@ codesign --force --deep -s - "$VST/C-60.vst3" >/dev/null 2>&1 || true
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 echo ""
 echo "C-60 installato."
-echo "Apri Logic Pro: lo trovi negli effetti Audio Units > MyPlugins > C-60."
+echo "Apri Logic Pro: lo trovi negli effetti Audio Units > BIG PRODUCTIONS > C-60."
 echo "Se Logic non lo vede: Logic Pro > Impostazioni > Gestione plug-in > Reimposta e riesegui scansione."

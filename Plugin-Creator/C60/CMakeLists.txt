@@ -22,11 +22,11 @@ else()
     set(C60_FORMATS VST3 Standalone)
 endif()
 
-# Identità: PROPOSTA, da congelare prima del primo uso in un progetto (vedi PLUGIN_SPEC.md §1)
+# Identità CONGELATA il 2026-12-04 (vedi PLUGIN_SPEC.md §1): non cambiarla più
 juce_add_plugin(C60
-    COMPANY_NAME             "MyPlugins"
-    BUNDLE_ID                "com.myplugins.c60"
-    PLUGIN_MANUFACTURER_CODE Mypl
+    COMPANY_NAME             "BIG PRODUCTIONS"
+    BUNDLE_ID                "com.bigproductions.c60"
+    PLUGIN_MANUFACTURER_CODE BgPr
     PLUGIN_CODE              Cs60
     FORMATS                  ${C60_FORMATS}
     PRODUCT_NAME             "C-60"
@@ -42,7 +42,7 @@ juce_generate_juce_header(C60)
 
 # Asset FINALI + layout.json (generati da ui/assets.manifest.json; i sorgenti Gemini in ui/src NON vanno qui)
 file(GLOB C60_ASSETS CONFIGURE_DEPENDS source/assets/*.png source/assets/*.jpg)
-juce_add_binary_data(C60Assets SOURCES ${C60_ASSETS} source/assets/layout.json)
+juce_add_binary_data(C60Assets SOURCES ${C60_ASSETS} source/assets/layout.json source/presets/factory_presets.xml)
 
 target_sources(C60 PRIVATE source/PluginProcessor.cpp source/PluginEditor.cpp)
 

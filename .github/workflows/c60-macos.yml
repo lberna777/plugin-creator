@@ -33,7 +33,7 @@ jobs:
           sleep 3
 
       - name: auval
-        run: auval -v aufx Cs60 Mypl
+        run: auval -v aufx Cs60 BgPr
 
       - name: pluginval (AU, strictness 10)
         run: |

@@ -4,6 +4,7 @@
 #include "dsp/NoiseReduction.h"
 #include "dsp/Playback.h"
 #include "dsp/TapeMedium.h"
+#include "PresetManager.h"
 
 class C60AudioProcessor : public juce::AudioProcessor
 {
@@ -26,10 +27,13 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
+    // Un solo programma: i preset stanno nella barra dei preset. Con i preset esposti come programmi
+    // il VST3 aggiunge un parametro "programma" automatizzabile che, cambiando, sovrascrive gli
+    // altri parametri (pluginval 10 fallisce il ripristino dello stato).
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    const juce::String getProgramName (int) override { return presets.currentName(); }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -60,6 +64,7 @@ public:
     const c60::TapeMedium& getTape() const { return tape; }
 
     juce::AudioProcessorValueTreeState apvts;
+    PresetManager presets;                              // dopo apvts: lo usa nel costruttore
     std::atomic<float> outLevelL { 0.f }, outLevelR { 0.f };
 
 private:

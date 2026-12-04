@@ -16,7 +16,7 @@ display fluorescente, sportello di calibrazione, tasti di trasporto piatti, fian
 ## Installazione
 
 Funziona su Mac con chip Apple (M1/M2/M3/M4) e Intel, macOS 11 o successivo.
-In Logic lo trovi in **Audio Units → MyPlugins → C-60**: va sul canale **Stereo Out** (il master).
+In Logic lo trovi in **Audio Units → BIG PRODUCTIONS → C-60**: va sul canale **Stereo Out** (il master).
 
 ### Metodo A — con l'installer già pronto (offline, consigliato)
 
@@ -58,7 +58,7 @@ plugin al sistema.
    cp "dist/Installa C-60.command" dist/LEGGIMI.txt ~/Desktop/C-60/
    bash ~/Desktop/C-60/"Installa C-60.command"
    ```
-4. (Facoltativo) verifica come fa Logic: `auval -v aufx Cs60 Mypl` deve finire con «AU VALIDATION SUCCEEDED».
+4. (Facoltativo) verifica come fa Logic: `auval -v aufx Cs60 BgPr` deve finire con «AU VALIDATION SUCCEEDED».
 
 ### Se Logic non lo vede
 
@@ -162,6 +162,20 @@ Clic su un selettore = posizione successiva; trascinando si sceglie la posizione
 - **Contagiri** a 7 segmenti (minuti:secondi, relativo a MEMO).
 - **Linea del nastro**: i 10 minuti con le passate registrate a colori (il collage), i punti IN / OUT e la testina.
 - **Indicatori**: REC, SOURCE / TAPE, tipo di nastro, velocità, NR, DYN BIAS, AUTO PUNCH, CAL, AUTO AZ, PITCH.
+
+### Preset (barra sopra il display)
+
+- **‹ ›** preset precedente / successivo; **clic sul nome** = elenco per categoria (Init, Clean, Warm, Drive,
+  Lo-Fi, User), con *Save As…*, *Delete* (solo preset utente) e *Open Preset Folder*. **SAVE** salva i
+  valori attuali come preset utente. L'asterisco dopo il nome = preset modificato.
+- Un preset contiene **solo il suono**: record level, tape, speed, bias, wow, flutter, hiss, age, output,
+  auto gain, mix, NR, Dynamic Bias, azimuth, auto az. Non tocca **mai** il nastro registrato, i punti IN/OUT,
+  il contagiri, REC, MONITOR, AUTO PUNCH, REC MUTE, FADE e PITCH.
+- Fabbrica: `source/presets/factory_presets.xml` (in BinaryData, si modifica lì). Utente: un file
+  `.c60preset` (XML) per preset in `~/Library/Audio/Presets/<produttore>/C-60` (macOS),
+  `%APPDATA%\<produttore>\C-60\Presets` (Windows), `~/.config/<produttore>/C-60/Presets` (Linux).
+- Il progetto del DAW ricorda il nome del preset corrente. I preset non sono esposti come
+  "programmi" del DAW: nel VST3 diventerebbero un parametro automatizzabile che sovrascrive gli altri.
 
 ---
 
