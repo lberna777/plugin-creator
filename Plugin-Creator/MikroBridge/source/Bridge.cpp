@@ -74,6 +74,8 @@ void Bridge::refreshPorts()
         return juce::String();
     };
 
+    probePorts();   // una porta morta viene chiusa qui e riaperta subito sotto: se il servizio riparte, si riprende da sola
+
     const auto outId = find (juce::MidiOutput::getAvailableDevices(), kPortName);
     if (outId != outputId || (outId.isNotEmpty() && ! outputOpen.load()))
     {
@@ -84,6 +86,11 @@ void Bridge::refreshPorts()
             outputOpen = midiOut != nullptr;
         }
         outputId = outId;
+        outputProbeIn = nullptr;
+        outputProbe.reset();
+        if (const auto echoId = find (juce::MidiInput::getAvailableDevices(), kPortName); outputOpen.load() && echoId.isNotEmpty())
+            if ((outputProbeIn = juce::MidiInput::openDevice (echoId, &outputEcho)) != nullptr)
+                outputProbeIn->start();
         modeRequested = outputOpen.load();
     }
 
@@ -94,6 +101,9 @@ void Bridge::refreshPorts()
         inputId = inId;
         if (midiIn != nullptr)
             midiIn->start();
+        inputProbe.reset();
+        const auto echoId = find (juce::MidiOutput::getAvailableDevices(), kReturnPortName);
+        inputProbeOut = midiIn != nullptr && echoId.isNotEmpty() ? juce::MidiOutput::openDevice (echoId) : nullptr;
     }
    #else
     if (midiOut == nullptr)
@@ -112,6 +122,42 @@ void Bridge::refreshPorts()
     }
    #endif
     inputOpen = midiIn != nullptr;
+}
+
+void Bridge::probePorts()
+{
+    outputProbe.check();
+    inputProbe.check();
+    if (outputProbe.waiting && outputProbe.dead())   // solo dopo una prova fallita: appena riaperta va prima riprovata
+    {
+        outputProbeIn = nullptr;
+        std::unique_ptr<juce::MidiOutput> old;
+        {
+            const juce::ScopedLock sl (outputLock);
+            std::swap (midiOut, old);
+            outputOpen = false;
+        }
+        outputProbe.reset();
+    }
+    if (inputProbe.waiting && inputProbe.dead())   // solo dopo una prova fallita: appena riaperta va prima riprovata
+    {
+        inputProbeOut = nullptr;
+        midiIn = nullptr;
+        inputProbe.reset();
+    }
+
+    const auto message = juce::MidiMessage::controllerEvent (kKnobInfoChannel, kProbeCc, 0);
+    if (outputProbeIn != nullptr && outputOpen.load())
+    {
+        outputProbe.waiting = true;
+        const juce::ScopedLock sl (outputLock);
+        midiOut->sendMessageNow (message);
+    }
+    if (inputProbeOut != nullptr && midiIn != nullptr)
+    {
+        inputProbe.waiting = true;
+        inputProbeOut->sendMessageNow (message);
+    }
 }
 
 int Bridge::ccForButton (int buttonIndex, bool shift) noexcept
@@ -827,6 +873,11 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
                 n = 0;
     }
 
+    if (isProbe (m))
+    {
+        inputProbe.echoed = true;
+        return;
+    }
     if (m.getChannel() == kKnobInfoChannel && m.isController())
         handleKnobInfo (m.getControllerNumber(), m.getControllerValue());
 

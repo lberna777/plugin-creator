@@ -393,7 +393,11 @@ void MainComponent::showStatus()
 
    #if JUCE_WINDOWS
     const juce::String out (Bridge::kPortName), in (Bridge::kReturnPortName);
-    if (! bridge.hasOutput())
+    if (bridge.outputDead())
+        set (midiStatus, "Non suona: \"" + out + "\" c'e' ma non passa niente", Col::warn);
+    else if (bridge.inputDead())
+        set (midiStatus, "Suona, ma \"" + in + "\" non passa niente", Col::warn);
+    else if (! bridge.hasOutput())
         set (midiStatus, "Non suona: in loopMIDI manca la porta \"" + out + "\"", Col::warn);
     else if (! bridge.hasInput())
         set (midiStatus, "Suona, ma senza luci e tempo: manca la porta \"" + in + "\"", Col::warn);

@@ -198,6 +198,7 @@ class ScriptTest(unittest.TestCase):
         message(0xB0, 15, 23, 127)
         message(0xB0, 15, 23, 0)
         self.assertEqual(CALLS, [("transport", 10, 2, 0), ("transport", 10, 0, 0), ("undo",)])
+        self.assertTrue(message(0xB0, 14, 98, 0).handled)          # prova della porta: si ferma qui
         self.assertFalse(message(0xB0, 15, 36, 127).handled)       # F1: libero
 
 

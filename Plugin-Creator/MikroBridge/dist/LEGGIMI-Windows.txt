@@ -49,6 +49,10 @@ MIDI settings, Output "Mikro MK2 Bridge Luci", accendi "Send master sync".
 
 SE QUALCOSA NON VA
 ------------------
+- "c'è ma non passa niente": è un difetto noto del servizio MIDI di Windows 11,
+  la porta si vede ma è muta. Con FL chiuso, apri Terminale (Amministratore) e
+  scrivi:  Restart-Service midisrv -Force
+  L'app se ne accorge da sola entro pochi secondi. Poi riapri FL.
 - "Mikro occupata": chiudi Maschine e, in Gestione attività, NIHardwareAgent.
 - GROUP salta un effetto: lo strumento di quel canale non ce l'ha.
 - Riverbero o eco saltati: manca la traccia "Riverbero" o "Eco" nel mixer, o il

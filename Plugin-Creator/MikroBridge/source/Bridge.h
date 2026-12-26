@@ -82,6 +82,10 @@ public:
     bool hasOutput() const noexcept { return outputOpen.load(); }   // app -> DAW
     bool hasInput() const noexcept  { return inputOpen.load(); }    // DAW -> app: luci e tempo
 
+    // Windows: la porta c'è e si apre, ma quello che si manda non arriva (servizio MIDI di Windows bloccato)
+    bool outputDead() const noexcept { return outputProbe.dead(); }
+    bool inputDead() const noexcept  { return inputProbe.dead(); }
+
     int mode() const noexcept { return juce::jlimit (0, kNumModes - 1, settings.mode.load()); }
     bool arpOn() const noexcept { return settings.arp[mode()].load(); }
     int knobFx() const noexcept { return juce::jlimit (0, mikro::kNumKnobFx - 1, settings.knobFx[mode()].load()); }
@@ -137,6 +141,35 @@ private:
     mikro::DisplayState displayState() const noexcept;
     void updateDisplay();
     int octaveStep() const noexcept;
+
+    // Prova di una porta loopMIDI: un messaggio mandato lì deve tornare indietro. Una prova ogni refreshPorts,
+    // morta dopo due prove di fila senza risposta. Lo script FL scarta il messaggio, che non suona niente
+    struct Probe
+    {
+        std::atomic<bool> echoed { false };
+        std::atomic<int> missed { 0 };
+        bool waiting = false;
+
+        bool dead() const noexcept { return missed.load() >= 2; }
+        void check() noexcept      { if (waiting) missed = echoed.exchange (false) ? 0 : missed.load() + 1; }
+        void reset() noexcept      { waiting = false; echoed = false; }   // missed resta: finché non torna qualcosa è morta
+    };
+    struct EchoListener final : juce::MidiInputCallback
+    {
+        explicit EchoListener (Probe& p) : probe (p) {}
+        void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override { if (isProbe (m)) probe.echoed = true; }
+        Probe& probe;
+    };
+    static constexpr int kProbeCc = 98;   // canale 15, come il racconto degli effetti
+    static bool isProbe (const juce::MidiMessage& m) noexcept
+    {
+        return m.isController() && m.getChannel() == kKnobInfoChannel && m.getControllerNumber() == kProbeCc;
+    }
+    void probePorts();
+    Probe outputProbe, inputProbe;
+    EchoListener outputEcho { outputProbe };
+    std::unique_ptr<juce::MidiInput> outputProbeIn;    // ascolta la porta su cui l'app suona
+    std::unique_ptr<juce::MidiOutput> inputProbeOut;   // scrive sulla porta da cui l'app ascolta
 
     const bool live;
     juce::CriticalSection outputLock;     // refreshPorts (finestra) contro send (thread USB)

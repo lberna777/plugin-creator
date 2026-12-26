@@ -342,6 +342,10 @@ def OnMidiMsg(event):
             event.handled = turnPitch(event.data1, event.data2)
         return   # le note e il resto: a FL come sempre
 
+    if event.midiChan == FX_CHANNEL:
+        event.handled = True     # prova della porta mandata dal ponte: non deve arrivare a FL
+        return
+
     if event.midiChan != CTRL_CHANNEL or event.midiId != midi.MIDI_CONTROLCHANGE:
         return
 
