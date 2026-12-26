@@ -1,11 +1,12 @@
 // Test del cuore senza hardware: report sintetici come quelli della Mikro MK2.
 #include "Display.h"
 #include "MikroProtocol.h"
-#include "Scales.h"
+#include "Moods.h"
 #include "PadEngine.h"
 #include "Arp.h"
 
 #include <cstdio>
+#include <string>
 #include <vector>
 #include <algorithm>
 #include <cstdlib>
@@ -310,12 +311,32 @@ static void testArp()
     }
     {
         Arpeggiator a;   // latch: continua senza dita, un nuovo gesto sostituisce le note
-        s.pattern = ArpPattern::Up;
+        s.pattern = ArpPattern::Up; s.latch = true;
         a.press (60, 100); a.release (60, true);
         CHECK (runArp (a, s, 0.0, 500.0).size() == 4);
         a.press (72, 100);
         const auto ons = runArp (a, s, 500.0, 750.0);
         CHECK (! ons.empty() && ons.back() == 72 && std::find (ons.begin(), ons.end(), 60) == ons.end());
+        a.release (72, true);
+        s.latch = false;                       // spento il latch mentre gira da solo: si ferma e chiude la nota
+        runArp (a, s, 750.0, 1000.0);
+        CHECK (! a.active() && a.soundingNote() < 0);
+    }
+    {
+        // A tempo col DAW: movimenti a 37, 537, 1037... Premo a 100: la prima nota è subito, le altre sulla griglia
+        Arpeggiator a;
+        s.beatMs = 37.0;
+        a.press (60, 100);
+        std::array<ArpEvent, 2> ev;
+        std::vector<int> times;
+        for (int t = 100; t < 2100; ++t)
+            for (int i = 0, n = a.tick (t, s, ev); i < n; ++i)
+                if (ev[size_t (i)].type == ArpEvent::NoteOn)
+                    times.push_back (t);
+        CHECK (times.size() >= 16 && times[0] == 100);
+        for (size_t i = 1; i < times.size(); ++i)
+            CHECK ((times[i] - 37) % 125 == 0 && times[i] - times[i - 1] >= 60 && times[i] - times[i - 1] <= 190);
+        s.beatMs = -1.0;
     }
     {
         Arpeggiator a;   // due accordi con una nota in comune: lasciarne uno non toglie la nota all'altro
@@ -326,12 +347,67 @@ static void testArp()
         const auto ons = runArp (a, s, 0.0, 500.0);
         CHECK ((ons == std::vector<int> { 64, 67, 64, 67 }));
     }
-    CHECK (kKnobFx[0].cc == kKnobFxDaw && kKnobFx[1].cc == 74);
+}
+
+// Manopola: il messaggio di ogni effetto, a inizio, metà e fine corsa
+static void testKnob()
+{
+    struct Want { const char* shortName; int status, cc; };
+    static const Want want[kNumKnobFx] {
+        { "FL", 0, 0 },          { "FILTRO", 0xB0, 74 }, { "RISON.", 0xB0, 71 },   { "MOD", 0xB0, 1 },
+        { "VOLUME", 0xB0, 7 },   { "PAN", 0xB0, 10 },    { "ESPRESS.", 0xB0, 11 }, { "RIVERB.", 0xB0, 91 },
+        { "DELAY", 0xB0, 93 },   { "ATTACCO", 0xB0, 73 },{ "RILASCIO", 0xB0, 72 }, { "PITCH", 0xE0, 0 },
+        { "ARP VEL", 0, 0 },
+    };
+    for (int fx = 0; fx < kNumKnobFx; ++fx)
+    {
+        CHECK (std::string (kKnobFx[fx].shortName) == want[fx].shortName);
+        for (int v : { 0, 64, 127 })
+        {
+            const auto m = knobMessage (fx, v);
+            CHECK (m.status == want[fx].status);
+            if (m.status == 0xB0)
+                CHECK (m.data1 == want[fx].cc && m.data2 == v);
+            if (m.status == 0xE0)
+                CHECK ((m.data1 | m.data2 << 7) == (v == 0 ? 0 : v == 64 ? 8192 : 16383));
+        }
+    }
+    CHECK (turnedKnob (1, 126, 3) == 127 && turnedKnob (1, 1, -3) == 0 && turnedKnob (1, 63, 3) == 66);
+    CHECK (turnedKnob (5, 63, 3) == 64 && turnedKnob (11, 66, -3) == 64 && turnedKnob (11, 64, 3) == 67);   // si ferma al centro
+    CHECK (nextKnobFx (11, 1, false) == 0 && nextKnobFx (11, 1, true) == 12 && nextKnobFx (0, -1, false) == 11);
+}
+
+// Atmosfere: accordi solo maggiori o minori, 808 e melodia senza scontri, tutto nella stessa tonalità
+static void testMoods()
+{
+    for (int m = 0; m < kNumMoods; ++m)
+        for (int t = -6; t <= 6; ++t)
+        {
+            for (int p = 0; p < kNumPads; ++p)
+            {
+                const auto name = padChordName (m, t, p);
+                CHECK (name.find ("dim") == std::string::npos && name.find ("aug") == std::string::npos && name.find ('(') == std::string::npos);
+                const auto c = padChord (m, t, 48, p);
+                for (int n : c.notes)
+                    CHECK (scales::inScale (kMoods[m].scale, moodRoot (m, t), n) && n >= 36 && n <= 72);
+                CHECK (scales::mod (c.notes[0], 12) == scales::mod (moodRoot (m, t) + scales::degreeToSemitones (kMoods[m].scale, chordDegree (m, p)), 12));
+
+                const int note = melodicNote (m, t, 60, p);
+                CHECK (scales::inScale (kMoods[m].scale, moodRoot (m, t), note) && note <= 127);
+                for (int q = 0; q < kNumPads; ++q)
+                    CHECK (! scales::clash (note, melodicNote (m, t, 60, q)));
+                CHECK (scales::mod (note - bassNote (m, t, 48, p), 12) == 0);   // 808 e melodia insieme
+                CHECK (bassNote (m, t, 48, p) >= 48);
+            }
+        }
+    CHECK (padChordName (0, 0, 0) == "Cm" && padChordName (0, 0, 2) == "G" && padChordName (2, 0, 1) == "F");
 }
 
 int main()
 {
     testArp();
+    testKnob();
+    testMoods();
     testScales();
     testParsers();
     testPadEngine();

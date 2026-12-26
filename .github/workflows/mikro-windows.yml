@@ -1,0 +1,67 @@
+name: Mikro Bridge Windows
+
+# App x64, test del ponte con report USB finti, script FL Studio.
+# L'artefatto Mikro-Bridge-Windows si scarica dalla pagina dell'esecuzione (Actions).
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['Plugin-Creator/MikroBridge/**', 'Plugin-Creator/shared/**', '.github/workflows/mikro-windows.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test dello script FL Studio
+        run: python Plugin-Creator/MikroBridge/tests/test_fl_script.py
+
+      - name: Configura (Visual Studio 2022, x64)
+        run: cmake -S Plugin-Creator/MikroBridge -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Compila app e test
+        run: cmake --build build --config Release --target MikroBridge MikroCoreTests MikroBridgeTests --parallel 4
+
+      - name: Test (protocollo, scale, arpeggiatore, ogni effetto della manopola)
+        run: |
+          ./build/Release/MikroCoreTests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./build/MikroBridgeTests_artefacts/Release/MikroBridgeTests.exe
+          exit $LASTEXITCODE
+
+      - name: Pacchetto
+        run: |
+          $S = "Plugin-Creator/MikroBridge"
+          $P = "pkg/Mikro Bridge"
+          New-Item -ItemType Directory -Force $P | Out-Null
+          Copy-Item "build/MikroBridge_artefacts/Release/Mikro Bridge.exe" $P
+          Copy-Item "$S/fl/device_MikroBridge.py", "$S/dist/Installa Mikro Bridge.cmd", "$S/dist/installa.ps1" $P
+          Copy-Item "$S/dist/LEGGIMI-Windows.txt" "$P/LEGGIMI.txt"
+          Copy-Item "build/Release/MikroCoreTests.exe" $P
+
+      - name: Installa e avvia per 5 s (senza Mikro né loopMIDI)
+        run: |
+          cmd /c "`"pkg\Mikro Bridge\Installa Mikro Bridge.cmd`""
+          $exe = "$env:LOCALAPPDATA/Programs/Mikro Bridge/Mikro Bridge.exe"
+          if (-not (Test-Path "$([Environment]::GetFolderPath('MyDocuments'))/Image-Line/FL Studio/Settings/Hardware/Mikro Bridge/device_MikroBridge.py")) { throw "script FL non installato" }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { throw "l'app si e' chiusa da sola: codice $($p.ExitCode)" }
+          "CPU in 5 s: $($p.TotalProcessorTime.TotalSeconds) s"
+          Stop-Process $p
+          Start-Process $exe -ArgumentList "--shot", "$PWD/finestra.png" -Wait
+          if (-not (Test-Path finestra.png)) { throw "niente fotografia della finestra" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mikro-Bridge-Windows
+          path: pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finestra
+          path: finestra.png

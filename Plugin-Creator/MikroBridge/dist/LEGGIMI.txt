@@ -15,7 +15,7 @@ INSTALLAZIONE
    sicurezza, in fondo, "Apri comunque".)
 2. L'app si apre da sola. Collega la Mikro: in alto compare
    "Mikro MK2 collegata" e sul display della Mikro passa la barca di
-   BARCA MASCHINE, poi la schermata del modo (DRUMS, KEYS o CHORDS).
+   BARCA MASCHINE, poi la schermata del modo (BATTERIA, 808, MELODIA o ACCORDI).
 
 Se compare "Mikro trovata ma occupata": un programma Native Instruments la
 sta tenendo. Apri Monitoraggio Attività, cerca "NIHardwareAgent" (e
@@ -25,15 +25,13 @@ Native Instruments da Impostazioni di Sistema > Generali > Elementi login.
 Mikro Bridge deve restare aperto mentre suoni (anche ridotto a icona).
 
 
-FL STUDIO (tasti gia' mappati)
-------------------------------
+FL STUDIO
+---------
 L'installer copia anche lo script "Mikro Bridge" per FL Studio. In FL:
 Options > MIDI settings > Input: "Mikro MK2 Bridge", Controller type
-"Mikro Bridge". Per le luci: Output "Mikro MK2 Bridge" con lo stesso Port.
-PLAY/REC/RESTART = trasporto, F1/F2/F3 = playlist/piano roll/channel rack,
-MAIN = mixer, BROWSE = browser, NAV < > = canale, MUTE/SOLO = canale,
-SHIFT + pad 1/2 = undo/redo, 5 = quantize. Tabella completa nel manuale.
-Il canale controlli deve restare 16.
+"Mikro Bridge". Per luci e tempo: Output "Mikro MK2 Bridge" con lo stesso Port.
+Nel progetto servono canali con questi nomi: Batteria, 808, Melodia, Accordi.
+PAD MODE seleziona da solo quello giusto.
 
 
 LOGIC PRO
@@ -52,93 +50,40 @@ ABLETON LIVE
 - Per i tasti: modalità MIDI Map (Cmd+M), clic sul comando, premi il tasto.
 
 
-USO
----
-PAD MODE ............... batteria (16 note) > tastiera IN SCALA > ACCORDI
-SHIFT + pad 13 / 14 .... un semitono giù / su (in tastiera con una scala: cambia tonalità)
-SHIFT + pad 15 / 16 .... banco di 16 giù / su (in tastiera: ottava)
-SHIFT + pad 1-12 ....... CC 102-113 (per Undo, Redo, Quantize... nel DAW)
-Tasti .................. CC 20-46 sul canale controlli (16)
-SHIFT + tasti .......... CC 70-96
-Encoder ................ CC 14 relativo (SHIFT: CC 15), formato "binary offset"
+SUONARE
+-------
+PAD MODE ........ Batteria > 808 > Melodia > Accordi (con SHIFT: indietro)
+NAV < > ......... atmosfera: Cupo, Cattivo, Triste, Notturno, Sognante, Allegro
+                  808, melodia e accordi la seguono insieme
+STEP < > ........ ottava sotto / sopra (in Batteria: altri 16 suoni)
+Accordi ......... ogni fila di pad è un giro pronto, da sinistra a destra
+NOTE REPEAT ..... arpeggiatore: tieni i pad e le note partono una alla volta.
+                  In Batteria e 808 ripete il pad che tieni premuto
+GROUP ........... effetto della manopola (con SHIFT: quello prima)
+manopola ........ gira l'effetto; SHIFT + gira = piano; premuta = come all'inizio
+PLAY  REC  RESTART (stop)  GRID (metronomo)  ERASE (annulla)
+SHIFT + pad 1 / 2 ....... annulla / ripeti
+SHIFT + pad 13 / 14 ..... tutta l'atmosfera un semitono sotto / sopra
+SHIFT + pad 15 / 16 ..... ottava, come STEP
 
-Luci dal DAW (facoltativo): se mandi MIDI alla porta d'uscita
-"Mikro MK2 Bridge", le note sul canale pad accendono i pad e i CC sul
-canale controlli accendono i tasti corrispondenti.
-
-Nella finestra: modo, nota del pad 1, canali, curva di velocity, soglia del
-colpo (più bassa = più sensibile), aftertouch polifonico. Le impostazioni
-restano salvate.
-
-Se i pad suonano "capovolti" (il pad in basso a sinistra non è il pad 1),
-spunta "Pad numerati al contrario".
-
-
-SUONARE IN SCALA
-----------------
-Nella finestra scegli "Tonalità" (C, C#, D...) e "Scala" (Maggiore, Minore,
-Dorica, Pentatonica, Blues...). Poi premi PAD MODE sulla Mikro (tastiera):
-i 16 pad suonano solo note della scala, una dopo l'altra (pad 1 = tonica,
-in Maggiore pad 8 = ottava sopra). Qualunque pad tocchi, sei intonato.
-Funziona con ogni strumento di FL, non solo con l'RSU-10.
-"Cromatica" = il comportamento di prima (tutte le 12 note).
-
-
-ACCORDI PER GRADO (scrivere progressioni coi numeri)
---------------------------------------------------
-Terzo modo di PAD MODE (luce GROUP verde, display "CHORDS"), oppure Modo =
-"Accordi" nella finestra. Con la Tonalità e la Scala scelte:
-  pad 1-7 .... triadi sui gradi I-VII     (Do maggiore: C Dm Em F G Am Bdim)
-  pad 8 ...... I un'ottava sopra
-  pad 9-15 ... gli stessi gradi con la settima (Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5)
-  pad 16 ..... I con la settima, un'ottava sopra
-Una progressione "6-2-1" = pad 6, 2, 1; "4-3-2" = pad 4, 3, 2; "2-5-1" col jazz
-= pad 10, 13, 9. Il display della Mikro e la finestra mostrano il nome
-dell'accordo e il numero romano. SHIFT + pad 13/14 cambia tonalità,
-15/16 l'ottava. Rende meglio con le scale da 7 note (maggiore, minori, modi).
-
-
-ARMONIA: OGNI COMBINAZIONE SUONA BENE (tastiera)
------------------------------------------------
-Casella "Armonia" nella finestra, oppure SHIFT + PAD MODE sulla Mikro (in
-tastiera il display scrive ARMONIA). Dalla scala scelta si tolgono le note che
-si scontrano (semitoni e tritono), tenendo tonica, terza e quinta:
-Do maggiore -> Do Re Mi Sol La, La minore -> La Do Re Mi Sol.
-Premi quanti pad vuoi insieme: non stona mai. Più note insieme si suonano
-sempre (ogni pad la sua nota); se senti una nota sola, lo strumento di FL è
-in modo mono/legato.
 
 COLPI FANTASMA E DOPPI COLPI
 ----------------------------
 - Doppi colpi: il pad si rilascia solo se la pressione resta bassa per qualche
   millisecondo, poi non riparte per 30 ms (la gomma che rimbalza non conta).
-- Colpi fantasma: "Anti-fantasma" (35%) = un pad parte solo se ha almeno quella
+- Colpi fantasma: Regolazioni > "Anti-fantasma" (35%) = un pad parte solo se ha almeno quella
   parte della pressione del pad più premuto. Se ne senti ancora, alzalo (45-55%);
   se gli accordi a più dita perdono note, abbassalo. Anche "Soglia colpo" più
   alta aiuta coi pad molto sensibili.
 
 
-MANOPOLA CON GLI EFFETTI (tasto GROUP)
--------------------------------------
-GROUP cambia cosa fa la manopola; il display mostra effetto e valore.
-  FL ............ come prima: scorre in FL (script) / ribbon dell'RSU-10
-  Filtro (CC 74), Risonanza (71), Modulazione (1), Volume (7), Pan (10),
-  Espressione (11), Riverbero (91), Delay/chorus (93), Attacco (73),
-  Rilascio (72), Pitch bend, Velocità dell'arpeggiatore
-Girare = valore allo strumento selezionato (canale dei pad); SHIFT + girare =
-regolazione fine; manopola premuta = valore iniziale.
-Molti synth rispondono da soli a CC 1/7/10/11/74; per gli altri in FL: tasto
-destro sul parametro > "Link to controller" e gira la manopola.
-
-ARPEGGIATORE (SHIFT + GROUP)
----------------------------
-In tastiera e in accordi: tieni le note e il Bridge le suona una alla volta
-(display: "KEYS+ARP"). Nella finestra: ordine (su, giù, su e giù, casuale,
-come suonate), velocità (1/4 ... 1/32), estensione (1-3 ottave), durata
-della nota, latch (continua senza dita; il gesto dopo sostituisce le note).
-A tempo con FL: Opzioni > Impostazioni MIDI, nell'Output scegli
-"Mikro MK2 Bridge" e attiva "Send master sync". Senza clock usa il
-"Tempo senza clock" della finestra. Con gli Accordi: accordo arpeggiato.
+EFFETTI E ARPEGGIATORE
+---------------------
+In FL lo script manda l'effetto al canale selezionato: volume e pan al canale, gli
+altri se lo strumento ha quel comando. In Logic e Ableton arrivano come CC sul
+canale 1: 1, 7, 10, 11, 71, 72, 73, 74, 91, 93, più il pitch bend.
+L'arpeggiatore prende il tempo da FL. Per averlo agganciato al battere: MIDI
+settings, Output "Mikro MK2 Bridge", accendi "Send master sync".
 
 
 SE LA MIKRO SI SPEGNE E RIPARTE (si collega e scollega in loop)
@@ -147,7 +92,7 @@ SE LA MIKRO SI SPEGNE E RIPARTE (si collega e scollega in loop)
 di più. Su un hub già carico (mouse con luci, tastiera...) la tensione cala e
 la Mikro si riavvia. Rimedi, in ordine:
 1. Collegala DIRETTAMENTE a una porta del Mac, o a un hub alimentato.
-2. Abbassa "Luminosità luci" nella finestra (50% di partenza).
+2. Regolazioni > abbassa "Luci" (50% di partenza).
 Il Bridge aspetta 1,5 s dopo ogni collegamento prima di scrivere sulla Mikro
 e, se si scollega subito, aspetta sempre di più (fino a 10 s) prima di
 riprovare: un calo di corrente non diventa più un riavvio continuo.

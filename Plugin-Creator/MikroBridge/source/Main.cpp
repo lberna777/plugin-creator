@@ -19,16 +19,33 @@ public:
             return;
         }
 
+        // --shot <file.png>: fotografa la finestra e chiude, --shot-tuning le regolazioni (per controllarla
+        // senza Mikro). Con impostazioni a parte: quelle vere non si toccano
+        const bool shotTuning = args.contains ("--shot-tuning"), shot = args.contains ("--shot");
         juce::PropertiesFile::Options o;
-        o.applicationName = "Mikro Bridge";
+        o.applicationName = shot ? "Mikro Bridge shot" : "Mikro Bridge";
         o.filenameSuffix = ".settings";
         o.folderName = "Mikro Bridge";
         o.osxLibrarySubFolder = "Application Support";
         props = std::make_unique<juce::PropertiesFile> (o);
 
-        bridge = std::make_unique<Bridge>();
+        bridge = std::make_unique<Bridge> (! shot);
+        if (shot)
+            props->setValue ("version", 2), props->setValue ("mode", int (mikro::Mode::Chords));
         window = std::make_unique<Window> (getApplicationName() + " " + getApplicationVersion(),
                                            new MainComponent (*bridge, *props));
+        if (shot)
+        {
+            bridge->testTick (0.0);
+            auto* main = dynamic_cast<MainComponent*> (window->getContentComponent());
+            main->showTuning (shotTuning);
+            main->timerCallback();
+            const juce::File out (args.fromFirstOccurrenceOf (shotTuning ? "--shot-tuning" : "--shot", false, false).trim().unquoted());
+            out.deleteFile();
+            juce::FileOutputStream stream (out);
+            juce::PNGImageFormat().writeImageToStream (main->createComponentSnapshot (main->getLocalBounds(), true, 2.0f), stream);
+            quit();
+        }
     }
 
     void shutdown() override
@@ -62,16 +79,19 @@ private:
 
         mikro::DisplayState s;
         s.lowNote = 36; s.highNote = 51; s.lastNote = 38; s.lastVelocity = 104; s.lastPad = 2; s.held = 1u << 2;
-        r.render (s, d); save ("1-drums");
+        r.render (s, d); save ("1-batteria");
 
         s = {};
-        s.mode = 1; s.root = 9; s.scale = 2; s.lowNote = 57; s.highNote = 81; s.lastNote = 64; s.lastVelocity = 88; s.lastPad = 4;
-        r.render (s, d); save ("2-keys");
+        s.mode = 1; s.lowNote = 36; s.highNote = 72; s.lastNote = 43; s.lastVelocity = 110; s.lastPad = 3;
+        r.render (s, d); save ("2-808");
 
         s = {};
-        s.mode = 2; s.root = 0; s.scale = 1; s.lowNote = 48; s.highNote = 72; s.lastPad = 13; s.lastNote = 57; s.lastVelocity = 90;
-        s.held = 1u << 13;
-        r.render (s, d); save ("3-chords");
+        s.mode = 2; s.mood = 2; s.lowNote = 57; s.highNote = 93; s.lastNote = 64; s.lastVelocity = 88; s.lastPad = 3;
+        r.render (s, d); save ("3-melodia");
+
+        s = {};
+        s.mode = 3; s.lowNote = 48; s.highNote = 48; s.lastPad = 6; s.lastNote = 53; s.lastVelocity = 90; s.held = 1u << 6;
+        r.render (s, d); save ("4-accordi");
 
         for (int k = 0; k < 4; ++k)
         {

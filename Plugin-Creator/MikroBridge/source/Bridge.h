@@ -1,49 +1,54 @@
-// Ponte Mikro MK2 -> porta MIDI virtuale "Mikro MK2 Bridge".
+// Ponte Mikro MK2 -> porta MIDI "Mikro MK2 Bridge".
 // Un thread legge l'USB (hidapi), suona le note, accende LED e display; la porta MIDI in ingresso
-// con lo stesso nome riceve dal DAW le note e i CC che accendono pad e pulsanti.
+// riceve dal DAW le note e i CC che accendono pad e pulsanti.
+// macOS e Linux: l'app crea da sé una porta virtuale con quel nome, nei due versi.
+// Windows: le porte virtuali non si possono creare, si aprono due porte loopMIDI già esistenti, una per
+// verso (una sola rimanderebbe indietro all'app tutto quello che manda).
 #pragma once
 
 #include "DisplayRenderer.h"
 #include "PadEngine.h"
 #include "Arp.h"
-#include "Scales.h"
+#include "Moods.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
 #include <atomic>
+#include <functional>
 
 struct hid_device_;
 
 class Bridge final : private juce::Thread, private juce::MidiInputCallback
 {
 public:
-    static constexpr const char* kPortName = "Mikro MK2 Bridge";
+    static constexpr const char* kPortName = "Mikro MK2 Bridge";             // app -> DAW
+   #if JUCE_WINDOWS
+    static constexpr const char* kReturnPortName = "Mikro MK2 Bridge Luci";  // DAW -> app
+   #else
+    static constexpr const char* kReturnPortName = kPortName;
+   #endif
 
-    enum class Mode { Drums = 0, Keys = 1, Chords = 2 };   // PAD MODE li gira in quest'ordine
-    static constexpr int kNumModes = 3;
+    using Mode = mikro::Mode;
+    static constexpr int kNumModes = mikro::kNumModes;
     enum class Status { Searching, Connected, Busy };
 
     // Impostazioni: scritte dalla UI, lette dal thread USB
     struct Settings
     {
         std::atomic<int> mode { int (Mode::Drums) };
-        std::atomic<int> drumBase { 36 };   // C1: pad 1 = C1 ... pad 16 = D#2 (Drum Machine Designer, Battery, GM)
-        std::atomic<int> keyBase { 48 };    // C2
-        std::atomic<int> scale { 0 };       // modo Keys: indice in scales::kScales (0 = cromatica)
-        std::atomic<int> root { 0 };        // tonica 0..11 (C..B): i pad suonano solo note della scala
-        std::atomic<int> padChannel { 1 };
-        std::atomic<int> ctrlChannel { 16 };
+        // Nota base di ogni modo: C1 batteria (C1 ... D#2, mappa GM), C2 808 e accordi, C3 melodia
+        std::atomic<int> base[kNumModes] { { 36 }, { 48 }, { 60 }, { 48 } };
+        std::atomic<int> mood { 0 };        // mikro::kMoods: vale per 808, melodia e accordi insieme
+        std::atomic<int> transpose { 0 };   // semitoni sopra o sotto la tonalità dell'atmosfera
         std::atomic<int> curve { int (mikro::VelocityCurve::Linear) };
         std::atomic<int> threshold { 250 };
         std::atomic<int> crosstalk { 35 };  // anti-fantasma: % della pressione del pad più premuto (0 = spento)
-        std::atomic<bool> harmony { false };// modo Keys: solo le note della scala che stanno bene tutte insieme
-        std::atomic<int> knobFx { 0 };      // effetto dell'encoder (mikro::kKnobFx), si cambia con GROUP
-        std::atomic<bool> arp { false };    // arpeggiatore (tastiera e accordi), SHIFT + GROUP
+        std::atomic<int> knobFx { 1 };      // effetto dell'encoder (mikro::kKnobFx), si cambia con GROUP
+        std::atomic<bool> arp[kNumModes] {};// arpeggiatore, acceso modo per modo (batteria e 808: ripete il pad)
         std::atomic<int> arpPattern { 0 }, arpRate { 3 }, arpOctaves { 1 }, arpGate { 60 };
         std::atomic<bool> arpLatch { false };
-        std::atomic<int> arpBpm { 120 };    // se FL non manda il clock MIDI
+        std::atomic<int> arpBpm { 120 };    // se il DAW non dice il tempo
         std::atomic<int> ledLevel { 50 };   // luminosità delle luci in %: meno corrente dall'USB
-        std::atomic<bool> aftertouch { false };
         std::atomic<bool> flippedPads { false };
     };
 
@@ -57,27 +62,43 @@ public:
         std::atomic<int> lastPad { -1 };   // per mostrare l'ultimo accordo
         std::atomic<int> knobValue { 0 };  // valore dell'effetto della manopola, 0..127
         std::atomic<double> knobTouchedMs { -1.0e9 };   // il display mostra l'effetto per un po'
-        std::atomic<double> clockBpm { 0.0 };           // tempo dal clock MIDI di FL (0 = nessuno)
+        std::atomic<double> clockBpm { 0.0 };           // tempo dal clock MIDI del DAW (0 = nessuno)
+        std::atomic<double> scriptBpm { 0.0 };          // tempo detto dallo script di FL (0 = nessuno)
         std::atomic<int> status { int (Status::Searching) };
     };
 
-    Bridge();
+    // live = false: niente USB, thread e porte MIDI (per i test)
+    explicit Bridge (bool live = true);
     ~Bridge() override;
 
     Settings settings;
     Mirror mirror;
 
-    bool hasVirtualPorts() const noexcept { return midiOut != nullptr; }
+    // Apre le porte che mancano e chiude quelle sparite. Dal thread della finestra, ogni paio di secondi.
+    void refreshPorts();
+    bool hasOutput() const noexcept { return outputOpen.load(); }   // app -> DAW
+    bool hasInput() const noexcept  { return inputOpen.load(); }    // DAW -> app: luci e tempo
+
+    int mode() const noexcept { return juce::jlimit (0, kNumModes - 1, settings.mode.load()); }
+    bool arpOn() const noexcept { return settings.arp[mode()].load(); }
     int noteForPad (int physicalPad) const noexcept;               // in Accordi: la fondamentale
-    bool usesKeyBase() const noexcept { return settings.mode.load() != int (Mode::Drums); }
-    bool chordMode() const noexcept   { return settings.mode.load() == int (Mode::Chords); }
-    juce::String chordLabel (int physicalPad) const;               // "Am" + numero romano
+    bool chordMode() const noexcept   { return mode() == int (Mode::Chords); }
+    juce::String chordLabel (int physicalPad) const;               // "Am"
     static juce::String noteName (int note);
 
     // Tasti che il ponte usa da sé (non mandati al DAW): elenco per la legenda
     static constexpr int kFirstButtonCc = 20, kFirstShiftButtonCc = 70, kFirstShiftPadCc = 102;
     static constexpr int kEncoderCc = 14, kShiftEncoderCc = 15;
+    static constexpr int kPadChannel = 1, kCtrlChannel = 16;
+    // Dialogo con lo script FL: modo attuale (dallo script: "dimmelo"), tempo in decimi di BPM su due CC
+    static constexpr int kModeCc = 117, kTempoHighCc = 118, kTempoLowCc = 119;
     static int ccForButton (int buttonIndex, bool shift) noexcept;   // -1 = tasto locale
+
+    // Per i test: tutto quello che verrebbe mandato al DAW, e report USB finti in ingresso
+    std::function<void (const juce::MidiMessage&)> onSend;
+    void testReport (const std::vector<uint8_t>& r) { handleReport (r.data(), int (r.size())); }
+    void testIncoming (const juce::MidiMessage& m)  { handleIncomingMidiMessage (nullptr, m); }
+    void testTick (double nowMs)                    { syncState(); tickArp (nowMs); updateDisplay(); }
 
     // Ultimo frame del display (anche senza Mikro collegata): per lo specchio nella finestra
     void copyDisplay (mikro::Display& out) const;
@@ -91,14 +112,17 @@ private:
     void handleReport (const uint8_t* data, int len);
     void handleButtons (const mikro::ButtonState& now);
     void handlePad (int pad, int pressure, int othersMax, double nowMs);
-    void noteOn (int channel, int note, int velocity);   // passa dall'arpeggiatore se acceso
-    void noteOff (int channel, int note);
+    void noteOn (int note, int velocity);   // passa dall'arpeggiatore se acceso
+    void noteOff (int note);
     void turnKnob (int delta, bool fine);
     void resetKnob();
     void sendKnob (int fx);
     void tickArp (double nowMs);
-    bool arpActive() const noexcept { return settings.arp.load() && usesKeyBase(); }
+    double currentBpm (double nowMs) const noexcept;
+    void syncState();
+    int currentKnobValue (int fx) const noexcept;
     void localPadFunction (int pad);
+    void shiftBase (int delta);
     void releaseAllNotes();
     void send (const juce::MidiMessage& m);
     void refreshOutputs (bool force);
@@ -107,6 +131,10 @@ private:
     void updateDisplay();
     int octaveStep() const noexcept;
 
+    const bool live;
+    juce::CriticalSection outputLock;     // refreshPorts (finestra) contro send (thread USB)
+    juce::String outputId, inputId;
+    std::atomic<bool> outputOpen { false }, inputOpen { false }, modeRequested { false };
     std::unique_ptr<juce::MidiOutput> midiOut;
     std::unique_ptr<juce::MidiInput> midiIn;
 
@@ -115,17 +143,20 @@ private:
     bool haveButtons = false;
     mikro::PadEngine pads[mikro::kNumPads];
     int sentNote[mikro::kNumPads];        // nota mandata da ogni pad (per il NoteOff giusto)
-    int sentChord[mikro::kNumPads][4];    // modo Accordi: le altre note dell'accordo (-1 = nessuna)
+    int sentChord[mikro::kNumPads][2];    // modo Accordi: le altre note dell'accordo (-1 = nessuna)
     mikro::Arpeggiator arp;
-    // Quanti pad tengono ogni nota (per canale): due accordi con note in comune non si spengono a vicenda
-    uint8_t noteRefs[16][128] {};
-    int arpChannel = 1;
-    int knobValues[mikro::kNumKnobFx] {};
-    bool arpWasActive = false;
+    // Quanti pad tengono ogni nota: due accordi con note in comune non si spengono a vicenda
+    uint8_t noteRefs[128] {};
+    int knobValues[kNumModes][mikro::kNumKnobFx] {};   // ogni modo suona uno strumento diverso: valori suoi
+    // Modo e arpeggiatore in uso nel thread USB: se la finestra o un tasto li cambiano, syncState stacca
+    // prima le note rimaste (altrimenti resterebbero appese)
+    int activeMode = 0;
+    bool activeArp = false;
     std::atomic<bool> arpRestart { false };
     double lastClockMs = -1.0, clockInterval = 0.0;   // thread MIDI
+    int clockCount = 0, tempoHigh = 0;
+    std::atomic<double> beatMs { -1.0 };              // ultimo movimento (1/4) del clock
     std::atomic<double> clockSeenMs { -1.0e9 };
-    int sentChannel[mikro::kNumPads];
     bool shiftPadDown[mikro::kNumPads] {};
     std::array<int, mikro::kNumPads> rawPressure {};
 

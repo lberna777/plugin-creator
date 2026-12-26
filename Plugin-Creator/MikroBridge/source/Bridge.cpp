@@ -25,22 +25,18 @@ void setRgb (LedState& l, int led, int r, int g, int b)
 }
 } // namespace
 
-Bridge::Bridge() : juce::Thread ("Mikro USB")
+Bridge::Bridge (bool isLive) : juce::Thread ("Mikro USB"), live (isLive)
 {
     std::fill (std::begin (sentNote), std::end (sentNote), -1);
     for (auto& c : sentChord)
         std::fill (std::begin (c), std::end (c), -1);
-    for (int i = 0; i < kNumKnobFx; ++i)
-        knobValues[i] = kKnobFx[i].initial;
-    std::fill (std::begin (sentChannel), std::end (sentChannel), 1);
+    for (auto& values : knobValues)
+        for (int i = 0; i < kNumKnobFx; ++i)
+            values[i] = kKnobFx[i].initial;
+    if (! live)
+        return;
 
-   #if ! JUCE_WINDOWS
-    midiOut = juce::MidiOutput::createNewDevice (kPortName);
-    midiIn = juce::MidiInput::createNewDevice (kPortName, this);
-    if (midiIn != nullptr)
-        midiIn->start();
-   #endif
-
+    refreshPorts();
     splashStart = juce::Time::getMillisecondCounterHiRes();
     hid_init();
    #if JUCE_MAC
@@ -52,44 +48,103 @@ Bridge::Bridge() : juce::Thread ("Mikro USB")
 
 Bridge::~Bridge()
 {
+    if (! live)
+        return;
     stopThread (2000);
     if (midiIn != nullptr)
         midiIn->stop();
     hid_exit();
 }
 
+// ---------------------------------------------------------------- porte MIDI
+
+void Bridge::refreshPorts()
+{
+   #if JUCE_WINDOWS
+    // Cerca per nome: esatto, o seguito da altro (Windows a volte aggiunge un numero)
+    auto find = [] (const juce::Array<juce::MidiDeviceInfo>& devices, const juce::String& name)
+    {
+        const juce::String luci (kReturnPortName);
+        for (const auto& d : devices)
+            if (d.name == name)
+                return d.identifier;
+        for (const auto& d : devices)
+            if (d.name.startsWith (name) && (name == luci || ! d.name.startsWith (luci)))
+                return d.identifier;
+        return juce::String();
+    };
+
+    const auto outId = find (juce::MidiOutput::getAvailableDevices(), kPortName);
+    if (outId != outputId || (outId.isNotEmpty() && ! outputOpen.load()))
+    {
+        auto port = outId.isNotEmpty() ? juce::MidiOutput::openDevice (outId) : nullptr;
+        {
+            const juce::ScopedLock sl (outputLock);
+            std::swap (midiOut, port);   // la vecchia si chiude fuori dal lock
+            outputOpen = midiOut != nullptr;
+        }
+        outputId = outId;
+        modeRequested = outputOpen.load();
+    }
+
+    const auto inId = find (juce::MidiInput::getAvailableDevices(), kReturnPortName);
+    if (inId != inputId || (inId.isNotEmpty() && midiIn == nullptr))
+    {
+        midiIn = inId.isNotEmpty() ? juce::MidiInput::openDevice (inId, this) : nullptr;
+        inputId = inId;
+        if (midiIn != nullptr)
+            midiIn->start();
+    }
+   #else
+    if (midiOut == nullptr)
+    {
+        auto created = juce::MidiOutput::createNewDevice (kPortName);
+        const juce::ScopedLock sl (outputLock);
+        midiOut = std::move (created);
+        outputOpen = midiOut != nullptr;
+        modeRequested = outputOpen.load();
+    }
+    if (midiIn == nullptr)
+    {
+        midiIn = juce::MidiInput::createNewDevice (kReturnPortName, this);
+        if (midiIn != nullptr)
+            midiIn->start();
+    }
+   #endif
+    inputOpen = midiIn != nullptr;
+}
+
 int Bridge::ccForButton (int buttonIndex, bool shift) noexcept
 {
     const auto id = kButtons[size_t (buttonIndex)].id;
-    if (id == PadMode || id == Shift)
-        return -1;
+    for (const auto local : { PadMode, Shift, Group, NoteRepeat, NavLeft, NavRight, StepLeft, StepRight })
+        if (id == local)
+            return -1;
     return (shift ? kFirstShiftButtonCc : kFirstButtonCc) + buttonIndex;
 }
 
 int Bridge::noteForPad (int physicalPad) const noexcept
 {
-    if (settings.mode.load() == int (Mode::Keys))   // gradi consecutivi della scala: ogni pad è intonato
+    const int m = settings.mood.load(), t = settings.transpose.load();
+    const int base = settings.base[mode()].load();
+    switch (Mode (mode()))
     {
-        const int sc = settings.scale.load();
-        const int semis = settings.harmony.load() ? scales::consonantDegreeToSemitones (sc, physicalPad)   // ARMONIA
-                                                  : scales::degreeToSemitones (sc, physicalPad);
-        return settings.keyBase.load() + settings.root.load() + semis;
+        case Mode::Bass:   return bassNote (m, t, base, physicalPad);
+        case Mode::Melody: return melodicNote (m, t, base, physicalPad);
+        case Mode::Chords: return padChord (m, t, base, physicalPad).notes[0];
+        case Mode::Drums:  break;
     }
-    if (chordMode())                                 // fondamentale dell'accordo del pad
-        return settings.keyBase.load() + settings.root.load() + scales::chordForPad (settings.scale.load(), physicalPad).notes[0];
-    return settings.drumBase.load() + physicalPad;
+    return base + physicalPad;
 }
 
 juce::String Bridge::chordLabel (int physicalPad) const
 {
-    const int sc = settings.scale.load(), root = settings.root.load();
-    return juce::String (scales::chordName (sc, root, physicalPad)) + " "
-         + juce::String (juce::CharPointer_UTF8 (scales::chordRoman (sc, physicalPad).c_str()));
+    return juce::String (padChordName (settings.mood.load(), settings.transpose.load(), physicalPad));
 }
 
 int Bridge::octaveStep() const noexcept
 {
-    return usesKeyBase() ? 12 : 16;
+    return mode() == int (Mode::Drums) ? 16 : 12;
 }
 
 juce::String Bridge::noteName (int note)
@@ -153,6 +208,7 @@ void Bridge::run()
                 if (openDevice())
                     continue;
             }
+            syncState();
             updateDisplay();   // lo specchio nella finestra vive anche senza Mikro
             wait (20);
             continue;
@@ -175,6 +231,7 @@ void Bridge::run()
         if (dev != nullptr)
         {
             const double now = juce::Time::getMillisecondCounterHiRes();
+            syncState();
             tickArp (now);
             updateDisplay();
             if (! settled && now - openedAt >= kSettleMs)
@@ -207,6 +264,7 @@ void Bridge::run()
 
 void Bridge::handleReport (const uint8_t* data, int len)
 {
+    syncState();   // un tasto nel report prima può aver cambiato modo
     if (ButtonState now; parseButtons (data, size_t (len), now))
     {
         handleButtons (now);
@@ -233,7 +291,7 @@ void Bridge::handleReport (const uint8_t* data, int len)
 void Bridge::handleButtons (const ButtonState& now)
 {
     const bool shift = now.pressed (Shift);
-    const int ch = juce::jlimit (1, 16, settings.ctrlChannel.load());
+    const int ch = kCtrlChannel;
 
     if (haveButtons)
     {
@@ -244,21 +302,19 @@ void Bridge::handleButtons (const ButtonState& now)
             if (was == is)
                 continue;
 
-            if (id == Group)   // GROUP: effetto della manopola; SHIFT + GROUP: arpeggiatore
+            if (id == Group)   // GROUP: effetto dopo; SHIFT + GROUP: effetto prima
             {
                 if (is)
                 {
-                    if (shift)
-                    {
-                        releaseAllNotes();
-                        settings.arp = ! settings.arp.load();
-                    }
-                    else
-                        settings.knobFx = (settings.knobFx.load() + 1) % kNumKnobFx;
-                    const int fx = juce::jlimit (0, kNumKnobFx - 1, settings.knobFx.load());
-                    mirror.knobValue = kKnobFx[fx].cc == kKnobFxArpRate ? settings.arpRate.load() : knobValues[fx];
+                    settings.knobFx = nextKnobFx (settings.knobFx.load(), shift ? -1 : 1, arpOn());
                     mirror.knobTouchedMs = juce::Time::getMillisecondCounterHiRes();
                 }
+                continue;
+            }
+            if (id == NoteRepeat)   // arpeggiatore del modo attuale (in batteria: ripete il pad tenuto)
+            {
+                if (is)
+                    settings.arp[mode()] = ! arpOn();
                 continue;
             }
             if (id == EncoderPush && settings.knobFx.load() != 0)   // manopola premuta: valore iniziale
@@ -267,17 +323,25 @@ void Bridge::handleButtons (const ButtonState& now)
                     resetKnob();
                 continue;
             }
-
-            if (id == PadMode)
+            if (id == PadMode)   // batteria > 808 > melodia > accordi; con SHIFT all'indietro
+            {
+                if (is)
+                    settings.mode = (mode() + (shift ? kNumModes - 1 : 1)) % kNumModes;
+                continue;
+            }
+            if (id == NavLeft || id == NavRight)   // atmosfera
             {
                 if (is)
                 {
-                    releaseAllNotes();
-                    if (shift)   // SHIFT + PAD MODE: ARMONIA accesa/spenta (tastiera)
-                        settings.harmony = ! settings.harmony.load();
-                    else
-                        settings.mode = (settings.mode.load() + 1) % kNumModes;   // batteria > tastiera > accordi
+                    settings.mood = scales::mod (settings.mood.load() + (id == NavRight ? 1 : -1), kNumMoods);
+                    settings.transpose = 0;
                 }
+                continue;
+            }
+            if (id == StepLeft || id == StepRight)   // ottava (batteria: 16 suoni più in là)
+            {
+                if (is)
+                    shiftBase (id == StepRight ? octaveStep() : -octaveStep());
                 continue;
             }
 
@@ -305,7 +369,6 @@ void Bridge::handlePad (int pad, int pressure, int othersMax, double nowMs)
     PadSettings ps;
     ps.onThreshold = juce::jlimit (60, 2000, settings.threshold.load());
     ps.curve = VelocityCurve (juce::jlimit (0, 3, settings.curve.load()));
-    ps.aftertouch = settings.aftertouch.load();
     ps.crosstalk = float (juce::jlimit (0, 80, settings.crosstalk.load())) / 100.0f;
 
     const auto events = pads[pad].process (pressure, ps, nowMs, othersMax);
@@ -327,17 +390,16 @@ void Bridge::handlePad (int pad, int pressure, int othersMax, double nowMs)
             if (note < 0 || note > 127)
                 continue;
             sentNote[pad] = note;
-            sentChannel[pad] = juce::jlimit (1, 16, settings.padChannel.load());
-            noteOn (sentChannel[pad], note, e.value);
+            noteOn (note, e.value);
             if (chordMode())   // le altre note dell'accordo, stessa velocity
             {
-                const auto chord = scales::chordForPad (settings.scale.load(), pad);
-                for (int c = 1; c < chord.count; ++c)
+                const auto chord = padChord (settings.mood.load(), settings.transpose.load(), note, pad);
+                for (int c = 0; c < 2; ++c)
                 {
-                    const int n = note + chord.notes[c] - chord.notes[0];
-                    sentChord[pad][c] = (n >= 0 && n <= 127) ? n : -1;
+                    const int n = note + chord.notes[c + 1] - chord.notes[0];
+                    sentChord[pad][c] = n <= 127 ? n : -1;
                     if (sentChord[pad][c] >= 0)
-                        noteOn (sentChannel[pad], n, e.value);
+                        noteOn (n, e.value);
                 }
             }
             mirror.lastPad = pad;
@@ -351,47 +413,47 @@ void Bridge::handlePad (int pad, int pressure, int othersMax, double nowMs)
             {
                 shiftPadDown[pad] = false;
                 if (pad < kShiftPadSemiDown)
-                    send (juce::MidiMessage::controllerEvent (settings.ctrlChannel.load(), kFirstShiftPadCc + pad, 0));
+                    send (juce::MidiMessage::controllerEvent (kCtrlChannel, kFirstShiftPadCc + pad, 0));
                 continue;
             }
             if (sentNote[pad] >= 0)
-                noteOff (sentChannel[pad], sentNote[pad]);
+                noteOff (sentNote[pad]);
             sentNote[pad] = -1;
             for (auto& n : sentChord[pad])
                 if (const int old = std::exchange (n, -1); old >= 0)
-                    noteOff (sentChannel[pad], old);
+                    noteOff (old);
             mirror.velocity[pad] = 0;
-        }
-        else if (e.type == PadEvent::Pressure && sentNote[pad] >= 0)
-        {
-            send (juce::MidiMessage::aftertouchChange (sentChannel[pad], sentNote[pad], e.value));
-            for (const int n : sentChord[pad])
-                if (n >= 0)
-                    send (juce::MidiMessage::aftertouchChange (sentChannel[pad], n, e.value));
         }
     }
 }
 
+void Bridge::shiftBase (int delta)
+{
+    auto& base = settings.base[mode()];
+    const int next = base.load() + delta;
+    if (next >= 0 && next <= 127 - (kNumPads - 1))   // al limite resta dov'è: un'ottava a metà stonerebbe
+        base = next;
+}
+
 void Bridge::localPadFunction (int pad)
 {
-    auto shiftBase = [this] (int delta)
+    // Il semitono sposta la tonalità di tutta l'atmosfera: 808, melodia e accordi restano insieme
+    auto semitone = [this] (int delta)
     {
-        auto& base = usesKeyBase() ? settings.keyBase : settings.drumBase;
-        base = juce::jlimit (0, 127 - (kNumPads - 1), base.load() + delta);
+        if (mode() == int (Mode::Drums))
+            shiftBase (delta);
+        else
+            settings.transpose = juce::jlimit (-6, 6, settings.transpose.load() + delta);
     };
-
-    // In Keys con una scala, il semitono sposta la tonalità (C -> C# ...) e la scala resta giusta
-    auto shiftRoot = [this] (int delta) { settings.root = scales::mod (settings.root.load() + delta, 12); };
-    const bool scaled = (settings.mode.load() == int (Mode::Keys) && settings.scale.load() != 0) || chordMode();
 
     switch (pad)
     {
-        case kShiftPadSemiDown: if (scaled) shiftRoot (-1); else shiftBase (-1); break;
-        case kShiftPadSemiUp:   if (scaled) shiftRoot (+1); else shiftBase (+1); break;
+        case kShiftPadSemiDown: semitone (-1); break;
+        case kShiftPadSemiUp:   semitone (+1); break;
         case kShiftPadOctDown:  shiftBase (-octaveStep()); break;
         case kShiftPadOctUp:    shiftBase (+octaveStep()); break;
         default:   // SHIFT + pad 1..12 (UNDO, REDO, QUANTIZE...): CC da assegnare nel DAW
-            send (juce::MidiMessage::controllerEvent (settings.ctrlChannel.load(), kFirstShiftPadCc + pad, 127));
+            send (juce::MidiMessage::controllerEvent (kCtrlChannel, kFirstShiftPadCc + pad, 127));
             break;
     }
 }
@@ -399,19 +461,18 @@ void Bridge::localPadFunction (int pad)
 void Bridge::releaseAllNotes()
 {
     if (const int n = arp.soundingNote(); n >= 0)
-        send (juce::MidiMessage::noteOff (arpChannel, n));
+        send (juce::MidiMessage::noteOff (kPadChannel, n));
     arp.clear();
-    for (auto& ch : noteRefs)   // releaseAllNotes manda i noteOff diretti: i conteggi ripartono da zero
-        std::fill (std::begin (ch), std::end (ch), uint8_t (0));
+    std::fill (std::begin (noteRefs), std::end (noteRefs), uint8_t (0));   // i noteOff qui sono diretti
     for (int p = 0; p < kNumPads; ++p)
     {
         if (sentNote[p] >= 0)
-            send (juce::MidiMessage::noteOff (sentChannel[p], sentNote[p]));
+            send (juce::MidiMessage::noteOff (kPadChannel, sentNote[p]));
         sentNote[p] = -1;
         for (auto& n : sentChord[p])
         {
             if (n >= 0)
-                send (juce::MidiMessage::noteOff (sentChannel[p], n));
+                send (juce::MidiMessage::noteOff (kPadChannel, n));
             n = -1;
         }
         mirror.velocity[p] = 0;
@@ -422,63 +483,81 @@ void Bridge::releaseAllNotes()
 
 // ---------------------------------------------------------------- note, arpeggiatore, manopola
 
-void Bridge::noteOn (int channel, int note, int velocity)
+void Bridge::noteOn (int note, int velocity)
 {
-    if (arpActive())
+    if (activeArp)
     {
-        arpChannel = channel;
         arp.press (note, velocity);
         return;
     }
-    auto& refs = noteRefs[juce::jlimit (1, 16, channel) - 1][note & 127];
+    auto& refs = noteRefs[note & 127];
     if (refs > 0)   // già suonata da un altro pad: si ripete il colpo senza staccare la nota
-        send (juce::MidiMessage::noteOff (channel, note));
+        send (juce::MidiMessage::noteOff (kPadChannel, note));
     refs = uint8_t (juce::jmin (255, refs + 1));
-    send (juce::MidiMessage::noteOn (channel, note, (juce::uint8) velocity));
+    send (juce::MidiMessage::noteOn (kPadChannel, note, (juce::uint8) velocity));
 }
 
-void Bridge::noteOff (int channel, int note)
+void Bridge::noteOff (int note)
 {
-    if (arpActive())
+    if (activeArp)
     {
-        arp.release (note, settings.arpLatch.load());
+        arp.release (note, settings.arpLatch.load() && activeMode != int (Mode::Drums));
         return;
     }
-    auto& refs = noteRefs[juce::jlimit (1, 16, channel) - 1][note & 127];
+    auto& refs = noteRefs[note & 127];
     if (refs > 1)   // un altro pad la tiene ancora: resta accesa
     {
         --refs;
         return;
     }
     refs = 0;
-    send (juce::MidiMessage::noteOff (channel, note));
+    send (juce::MidiMessage::noteOff (kPadChannel, note));
+}
+
+// Modo o arpeggiatore cambiati (da un tasto o dalla finestra): si staccano le note del vecchio stato,
+// poi lo script FL seleziona il canale del modo nuovo
+void Bridge::syncState()
+{
+    const int m = mode();
+    const bool a = arpOn();
+    if (m != activeMode || a != activeArp)
+    {
+        releaseAllNotes();
+        if (m != activeMode)
+            modeRequested = true;
+        activeMode = m;
+        activeArp = a;
+    }
+    if (modeRequested.exchange (false))
+        send (juce::MidiMessage::controllerEvent (kCtrlChannel, kModeCc, m));
+    mirror.knobValue = currentKnobValue (settings.knobFx.load());
+}
+
+double Bridge::currentBpm (double nowMs) const noexcept
+{
+    if (nowMs - clockSeenMs.load() < 500.0 && mirror.clockBpm.load() > 0.0)
+        return mirror.clockBpm.load();
+    if (mirror.scriptBpm.load() > 0.0)
+        return mirror.scriptBpm.load();
+    return double (juce::jlimit (20, 400, settings.arpBpm.load()));
 }
 
 void Bridge::tickArp (double nowMs)
 {
-    if (! arpActive())
-    {
-        if (arpWasActive)
-        {
-            if (const int n = arp.soundingNote(); n >= 0)
-                send (juce::MidiMessage::noteOff (arpChannel, n));
-            arp.clear();
-        }
-        arpWasActive = false;
+    if (! activeArp)
         return;
-    }
-    arpWasActive = true;
     if (arpRestart.exchange (false))
         arp.restart();
 
     ArpSettings s;
     s.pattern = ArpPattern (juce::jlimit (0, kNumArpPatterns - 1, settings.arpPattern.load()));
     s.rate = juce::jlimit (0, kNumArpRates - 1, settings.arpRate.load());
-    s.octaves = juce::jlimit (1, 3, settings.arpOctaves.load());
+    const bool drums = activeMode == int (Mode::Drums);   // batteria: salire di ottava cambierebbe suono
+    s.octaves = drums ? 1 : juce::jlimit (1, 3, settings.arpOctaves.load());
     s.gate = float (juce::jlimit (5, 98, settings.arpGate.load())) / 100.0f;
-    s.latch = settings.arpLatch.load();
-    const bool clocked = nowMs - clockSeenMs.load() < 500.0 && mirror.clockBpm.load() > 0.0;
-    s.bpm = clocked ? mirror.clockBpm.load() : double (juce::jlimit (20, 400, settings.arpBpm.load()));
+    s.latch = settings.arpLatch.load() && ! drums;
+    s.bpm = currentBpm (nowMs);
+    s.beatMs = nowMs - clockSeenMs.load() < 500.0 ? beatMs.load() : -1.0;
 
     std::array<ArpEvent, 2> ev;
     const int n = arp.tick (nowMs, s, ev);
@@ -486,11 +565,11 @@ void Bridge::tickArp (double nowMs)
     {
         if (ev[size_t (i)].type == ArpEvent::NoteOn)
         {
-            send (juce::MidiMessage::noteOn (arpChannel, ev[size_t (i)].note, ev[size_t (i)].velocity));
+            send (juce::MidiMessage::noteOn (kPadChannel, ev[size_t (i)].note, ev[size_t (i)].velocity));
             mirror.lastNote = ev[size_t (i)].note;
         }
         else
-            send (juce::MidiMessage::noteOff (arpChannel, ev[size_t (i)].note));
+            send (juce::MidiMessage::noteOff (kPadChannel, ev[size_t (i)].note));
     }
 }
 
@@ -500,7 +579,7 @@ void Bridge::turnKnob (int delta, bool fine)
     if (kKnobFx[fx].cc == kKnobFxArpRate)   // velocità dell'arpeggiatore: uno scatto = una suddivisione
         settings.arpRate = juce::jlimit (0, kNumArpRates - 1, settings.arpRate.load() + (delta > 0 ? 1 : -1));
     else
-        knobValues[fx] = juce::jlimit (0, 127, knobValues[fx] + delta * (fine ? 1 : 3));
+        knobValues[mode()][fx] = turnedKnob (fx, knobValues[mode()][fx], delta * (fine ? 1 : 3));
     sendKnob (fx);
 }
 
@@ -510,28 +589,29 @@ void Bridge::resetKnob()
     if (kKnobFx[fx].cc == kKnobFxArpRate)
         settings.arpRate = kKnobFx[fx].initial;
     else
-        knobValues[fx] = kKnobFx[fx].initial;
+        knobValues[mode()][fx] = kKnobFx[fx].initial;
     sendKnob (fx);
+}
+
+int Bridge::currentKnobValue (int fx) const noexcept
+{
+    fx = juce::jlimit (0, kNumKnobFx - 1, fx);
+    return kKnobFx[fx].cc == kKnobFxArpRate ? settings.arpRate.load() : knobValues[mode()][fx];
 }
 
 // Manda allo strumento (canale dei pad) il valore dell'effetto e lo mostra sul display
 void Bridge::sendKnob (int fx)
 {
-    const auto& k = kKnobFx[fx];
-    const int ch = juce::jlimit (1, 16, settings.padChannel.load());
-    int shown = knobValues[fx];
-    if (k.cc == kKnobFxArpRate)
-        shown = settings.arpRate.load();
-    else if (k.cc == kKnobFxPitchBend)
-        send (juce::MidiMessage::pitchWheel (ch, shown <= 64 ? shown * 8192 / 64 : 8192 + (shown - 64) * 8191 / 63));
-    else if (k.cc >= 0)
-        send (juce::MidiMessage::controllerEvent (ch, k.cc, shown));
-    mirror.knobValue = shown;
+    if (const auto m = knobMessage (fx, currentKnobValue (fx)); m.status != 0)
+        send (juce::MidiMessage (m.status | (kPadChannel - 1), m.data1, m.data2));
     mirror.knobTouchedMs = juce::Time::getMillisecondCounterHiRes();
 }
 
 void Bridge::send (const juce::MidiMessage& m)
 {
+    if (onSend != nullptr)
+        onSend (m);
+    const juce::ScopedLock sl (outputLock);
     if (midiOut != nullptr)
         midiOut->sendMessageNow (m);
 }
@@ -622,7 +702,11 @@ void Bridge::copyDisplay (Display& out) const
 LedState Bridge::computeLeds()
 {
     LedState l {};
-    const bool keys = usesKeyBase();   // tastiera o accordi: PAD MODE acceso
+    const auto m = Mode (mode());
+    // Un colore per modo: arancio batteria, rosso 808, blu melodia, verde accordi
+    static constexpr int kModeRgb[kNumModes][3] { { 127, 40, 0 }, { 127, 0, 6 }, { 0, 40, 127 }, { 20, 127, 40 } };
+    const auto& rgb = kModeRgb[int (m)];
+    auto shade = [&] (int led, int percent) { setRgb (l, led, rgb[0] * percent / 100, rgb[1] * percent / 100, rgb[2] * percent / 100); };
     const bool shift = buttons.pressed (Shift);
 
     for (size_t i = 0; i < kButtons.size(); ++i)
@@ -632,18 +716,15 @@ LedState Bridge::computeLeds()
             continue;
         const int cc = ccForButton (int (i), false);
         const bool lit = buttons.pressed (b.id) || (cc >= 0 && buttonFeedback[cc].load())
-                         || (b.id == PadMode && keys);
+                         || (b.id == PadMode && m != Mode::Drums)
+                         || (b.id == NoteRepeat && arpOn());
         l[size_t (b.led)] = lit ? 0xFF : 0x00;
     }
 
     if (buttons.pressed (Group))
         setRgb (l, kLedGroup, 127, 127, 127);
-    else if (chordMode())
-        setRgb (l, kLedGroup, 20, 127, 40);
-    else if (keys)
-        setRgb (l, kLedGroup, 0, 40, 127);
     else
-        setRgb (l, kLedGroup, 127, 40, 0);
+        shade (kLedGroup, 100);
 
     for (int p = 0; p < kNumPads; ++p)
     {
@@ -651,11 +732,13 @@ LedState Bridge::computeLeds()
 
         if (shift)
         {
-            // Con SHIFT si vedono le funzioni: 13-16 trasposizione, gli altri CC
+            // Con SHIFT si vedono le funzioni: 1-2 annulla e ripeti, 13-16 tonalità e ottava
             if (p >= kShiftPadSemiDown)
                 setRgb (l, led, 0, 90, 30);
+            else if (p < 2)
+                setRgb (l, led, 60, 60, 60);
             else
-                setRgb (l, led, 20, 20, 20);
+                setRgb (l, led, 4, 4, 4);
             continue;
         }
 
@@ -671,22 +754,14 @@ LedState Bridge::computeLeds()
         }
         else if (fb > 0)
         {
-            const int k = 20 + fb * 107 / 127;
-            setRgb (l, led, keys ? 0 : k, k, keys ? k : 0);
+            shade (led, 20 + fb * 80 / 127);
         }
-        else if (keys)
-        {
-            if (note % 12 == 0)
-                setRgb (l, led, 0, 14, 40);              // le C
-            else if (juce::MidiMessage::isMidiNoteBlack (note))
-                setRgb (l, led, 1, 2, 5);
-            else
-                setRgb (l, led, 6, 8, 12);
-        }
+        else if (m == Mode::Drums)
+            shade (led, 24);
+        else if (m == Mode::Chords)
+            shade (led, p % kLoopSteps == 0 ? 40 : 14);   // primo passo di ogni giro
         else
-        {
-            setRgb (l, led, 30, 9, 0);
-        }
+            shade (led, scales::mod (note - moodRoot (settings.mood.load(), settings.transpose.load()), 12) == 0 ? 40 : 10);   // nota di casa
     }
     return l;
 }
@@ -694,17 +769,13 @@ LedState Bridge::computeLeds()
 DisplayState Bridge::displayState() const noexcept
 {
     DisplayState s;
-    s.mode = settings.mode.load();
+    s.mode = mode();
     s.lastNote = mirror.lastNote.load();
     s.lastVelocity = mirror.lastVelocity.load();
     s.lastPad = mirror.lastPad.load();
-    s.root = settings.root.load();
-    s.scale = settings.scale.load();
-    s.channel = settings.padChannel.load();
-    s.curve = settings.curve.load();
-    s.aftertouch = settings.aftertouch.load();
-    s.harmony = settings.harmony.load() && settings.mode.load() == int (Mode::Keys);
-    s.arp = arpActive();
+    s.mood = settings.mood.load();
+    s.transpose = settings.transpose.load();
+    s.arp = arpOn();
     s.knobFx = settings.knobFx.load();
     s.knobValue = mirror.knobValue.load();
     s.knobShown = juce::Time::getMillisecondCounterHiRes() - mirror.knobTouchedMs.load() < 1500.0;
@@ -730,6 +801,10 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
             clockInterval = clockInterval > 0.0 ? clockInterval * 0.9 + dt * 0.1 : dt;
             mirror.clockBpm = 60000.0 / (clockInterval * 24.0);
         }
+        else
+            clockInterval = 0.0;   // il clock riparte dopo una pausa
+        if (clockCount++ % 24 == 0)
+            beatMs = now;
         lastClockMs = now;
         clockSeenMs = now;
         return;
@@ -737,10 +812,11 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
     if (m.isMidiStart())
     {
         arpRestart = true;
+        clockCount = 0;   // il prossimo impulso è il primo movimento
         return;
     }
 
-    if (m.getChannel() == settings.padChannel.load())
+    if (m.getChannel() == kPadChannel)
     {
         if (m.isNoteOn())
             noteFeedback[m.getNoteNumber()] = uint8_t (m.getVelocity());
@@ -751,6 +827,15 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
                 n = 0;
     }
 
-    if (m.getChannel() == settings.ctrlChannel.load() && m.isController())
+    if (m.getChannel() == kCtrlChannel && m.isController())
+    {
+        const int cc = m.getControllerNumber(), value = m.getControllerValue();
+        if (cc == kModeCc)
+            modeRequested = true;   // lo script è appena partito: vuole sapere il modo
+        else if (cc == kTempoHighCc)
+            tempoHigh = value;
+        else if (cc == kTempoLowCc)
+            mirror.scriptBpm = (tempoHigh * 128 + value) / 10.0;
         buttonFeedback[m.getControllerNumber()] = m.getControllerValue() > 0;
+    }
 }

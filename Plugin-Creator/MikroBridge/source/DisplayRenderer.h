@@ -7,7 +7,7 @@
 #include "Arp.h"
 
 #include "Display.h"
-#include "Scales.h"
+#include "Moods.h"
 
 #include <juce_graphics/juce_graphics.h>
 
@@ -16,24 +16,19 @@ namespace mikro
 // Tutto quello che si vede sul display: solo interi, si confronta a ogni giro senza allocare
 struct DisplayState
 {
-    int mode = 0;            // 0 batteria, 1 tastiera, 2 accordi
+    int mode = 0;            // mikro::Mode
     int lastNote = -1, lastVelocity = 0, lastPad = -1;
-    int root = 0, scale = 0, channel = 1, curve = 1;
+    int mood = 0, transpose = 0;
     int lowNote = 0, highNote = 0;   // note di pad 1 e pad 16
     uint16_t held = 0;               // pad che suonano adesso
-    bool aftertouch = false;
-    bool harmony = false;            // tastiera: solo note che stanno bene insieme
-    bool arp = false;                // arpeggiatore acceso
+    bool arp = false;                // arpeggiatore acceso nel modo attuale
     int knobFx = 0, knobValue = 0;   // effetto della manopola e valore
     bool knobShown = false;          // appena girata o cambiata: riquadro in primo piano
-
-    bool inKey (int pc) const noexcept { return harmony ? scales::inConsonant (scale, root, pc) : scales::inScale (scale, root, pc); }
 
     bool operator== (const DisplayState& o) const noexcept
     {
         return mode == o.mode && lastNote == o.lastNote && lastVelocity == o.lastVelocity && lastPad == o.lastPad
-            && root == o.root && scale == o.scale && channel == o.channel && curve == o.curve
-            && lowNote == o.lowNote && highNote == o.highNote && held == o.held && aftertouch == o.aftertouch && harmony == o.harmony
+            && mood == o.mood && transpose == o.transpose && lowNote == o.lowNote && highNote == o.highNote && held == o.held
             && arp == o.arp && knobFx == o.knobFx && knobValue == o.knobValue && knobShown == o.knobShown;
     }
     bool operator!= (const DisplayState& o) const noexcept { return ! (*this == o); }
@@ -62,9 +57,9 @@ public:
         {
             juce::Graphics gi (ink), gt (tone);
             drawHeader (gi, s);
-            if (s.mode == 2)      drawChords (gi, gt, s);
-            else if (s.mode == 1) drawKeys (gi, gt, s);
-            else                  drawDrums (gi, gt, s);
+            if (s.mode == int (Mode::Chords))     drawChords (gi, gt, s);
+            else if (s.mode == int (Mode::Drums)) drawDrums (gi, gt, s);
+            else                                  drawKeys (gi, gt, s);
             if (s.knobShown)
                 drawKnob (gi, gt, s);
         }
@@ -211,19 +206,22 @@ private:
         return f;
     }
 
-    static juce::String curveName (int c)
+    // "CUPO", o "CUPO +2" se si è spostata la tonalità
+    static juce::String moodName (const DisplayState& s)
     {
-        static const char* n[] { "SOFT", "LIN", "HARD", "FIX" };
-        return n[juce::jlimit (0, 3, c)];
+        juce::String t (mood (s.mood).shortName);
+        if (s.transpose != 0)
+            t << (s.transpose > 0 ? " +" : " ") << s.transpose;
+        return t;
     }
 
     void drawHeader (juce::Graphics& g, const DisplayState& s)
     {
-        static const char* modes[] { "DRUMS", "KEYS", "CHORDS" };
+        static const char* modes[] { "BATTERIA", "808", "MELODIA", "ACCORDI" };
 
-        // Modo in negativo, a destra (con l'arpeggiatore acceso: "KEYS+ARP")
-        juce::String m (modes[juce::jlimit (0, 2, s.mode)]);
-        if (s.arp && s.mode != 0)
+        // Modo in negativo, a destra (con l'arpeggiatore acceso: "MELODIA+ARP")
+        juce::String m (modes[juce::jlimit (0, kNumModes - 1, s.mode)]);
+        if (s.arp)
             m << "+ARP";
         const int w = pixelWidth (m) + 6;
         g.setColour (juce::Colours::white);
@@ -273,7 +271,7 @@ private:
 
         // riga 2: barra del valore, o il promemoria del tasto
         if (k.cc >= 0 || k.cc == mikro::kKnobFxPitchBend)
-            velocityBar (gi, gt, { box.getX() + 4, box.getY() + 21, box.getWidth() - 8, 11 }, s.knobValue);
+            velocityBar (gi, gt, { box.getX() + 4, box.getY() + 21, box.getWidth() - 8, 11 }, s.knobValue, true);
         else
             pixelText (gi, "GROUP = ALTRO EFFETTO", box.getX() + 4, box.getY() + 25);
     }
@@ -284,7 +282,7 @@ private:
     }
 
     // Barra della velocity: contorno netto, riempimento sfumato (dithering) fino al valore
-    void velocityBar (juce::Graphics& gi, juce::Graphics& gt, juce::Rectangle<int> r, int vel)
+    void velocityBar (juce::Graphics& gi, juce::Graphics& gt, juce::Rectangle<int> r, int vel, bool solid = false)
     {
         gi.setColour (juce::Colours::white);
         gi.drawRect (r, 1);
@@ -295,12 +293,14 @@ private:
             gt.setGradientFill (juce::ColourGradient (juce::Colour::greyLevel (0.25f), float (inner.getX()), 0.0f,
                                                       juce::Colours::white, float (inner.getRight()), 0.0f, false));
             gt.fillRect (inner.withWidth (w));
+            if (solid)   // nel riquadro della manopola il fondo nero copre le sfumature: barra piena
+                gi.fillRect (inner.withWidth (w));
             gi.fillRect (inner.getX() + w - 1, inner.getY(), 1, inner.getHeight());   // bordo netto sul valore
         }
     }
 
     // Mappa 4x4 dei pad (pad 1 in basso a sinistra): suonati pieni, ultimo a mezzo tono
-    void padMap (juce::Graphics& gi, juce::Graphics& gt, int x0, int y0, int cell, const DisplayState& s, bool chordRows)
+    void padMap (juce::Graphics& gi, juce::Graphics& gt, int x0, int y0, int cell, const DisplayState& s)
     {
         const int gap = 2;
         for (int p = 0; p < 16; ++p)
@@ -318,8 +318,6 @@ private:
                     gt.setColour (juce::Colour::greyLevel (0.5f));
                     gt.fillRect (r.reduced (1));
                 }
-                else if (chordRows && p >= 8)   // fila delle settime: puntino al centro
-                    gi.fillRect (r.getCentreX() - 1, r.getCentreY() - 1, 2, 2);
             }
         }
     }
@@ -339,9 +337,8 @@ private:
         const juce::String v (s.lastNote >= 0 ? juce::String (s.lastVelocity) : juce::String ("--"));
         pixelText (gi, v, 88 - pixelWidth (v), 43);
 
-        padMap (gi, gt, 93, 14, 7, s, false);
-        footer (gi, noteName (s.lowNote) + juce::String ("-") + noteName (s.highNote)
-                    + "  " + curveName (s.curve) + "  AT " + (s.aftertouch ? "ON" : "OFF") + "  CH " + juce::String (s.channel));
+        padMap (gi, gt, 93, 14, 7, s);
+        footer (gi, juce::String ("PAD ") + noteName (s.lowNote) + " - " + noteName (s.highNote));
     }
 
     void drawKeys (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
@@ -349,9 +346,7 @@ private:
         const auto big = fitted (noteName (s.lastNote), 28.0f, 62.0f);
         text (gi, noteName (s.lastNote), 0.0f, 38.0f, big);
 
-        const juce::String rootName (scales::kRootNames[scales::mod (s.root, 12)]);
-        const juce::String sc = rootName + " " + scales::get (s.scale).name;
-        pixelText (gi, (pixelWidth (sc.toUpperCase()) <= 82 ? sc : rootName + " " + scales::get (s.scale).shortName).toUpperCase(), 0, 43);
+        pixelText (gi, moodName (s), 0, 43);
 
         // Ottava di pianoforte: tasti della scala marcati, ultima nota piena
         const int x0 = 86, y0 = 15, kw = 6, kh = 32;
@@ -368,7 +363,7 @@ private:
             else
             {
                 gi.drawRect (r, 1);
-                if (s.inKey (pc))
+                if (inMood (s.mood, s.transpose, pc))
                     gi.fillRect (r.getX() + 2, r.getBottom() - 5, kw - 3, 3);
             }
         }
@@ -381,7 +376,7 @@ private:
             gi.setColour (juce::Colours::black);   // copre i bordi dei tasti bianchi
             gi.fillRect (r);
             gi.setColour (juce::Colours::white);
-            if (pc == lastPc || s.inKey (pc))
+            if (pc == lastPc || inMood (s.mood, s.transpose, pc))
             {
                 gi.fillRect (r.reduced (pc == lastPc ? 0 : 1, 0));
                 if (pc != lastPc)
@@ -398,38 +393,22 @@ private:
                 gi.setColour (juce::Colours::transparentBlack);
             }
         }
-        footer (gi, juce::String (s.harmony ? "ARMONIA " : "PAD ") + noteName (s.lowNote) + juce::String ("-")
-                    + noteName (s.highNote) + (s.harmony ? "  CH " : "    CH ") + juce::String (s.channel));
+        footer (gi, juce::String ("PAD ") + noteName (s.lowNote) + " - " + noteName (s.highNote));
     }
 
     void drawChords (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
     {
-        juce::String name ("--"), roman;
-        if (s.lastPad >= 0)
-        {
-            name = scales::chordName (s.scale, s.root, s.lastPad);
-            roman = juce::CharPointer_UTF8 (scales::chordRoman (s.scale, s.lastPad).c_str());
-        }
-        // altezza limitata: le gambe (j, g) non devono entrare nel riquadro del grado sotto
-        text (gi, name, 0.0f, 30.0f, fitted (name, 20.0f, 88.0f));
-        if (roman.isNotEmpty())
-        {
-            // Grado in una cornice, come un'etichetta
-            const auto f = font (16.0f, true);
-            const float w = width (f, roman) + 7.0f;
-            gi.setColour (juce::Colours::white);
-            gi.drawRoundedRectangle (0.5f, 37.5f, w, 14.0f, 2.0f, 1.0f);
-            text (gi, roman, 4.0f, 50.0f, f);
-            pixelText (gi, "PAD " + juce::String (s.lastPad + 1), juce::roundToInt (w) + 4, 43);
-        }
-        padMap (gi, gt, 93, 14, 7, s, true);
-        const juce::String key = juce::String (scales::kRootNames[scales::mod (s.root, 12)]) + " " + scales::get (s.scale).shortName;
-        juce::String f = key + "  TRIADI 1-7  +7 9-15";
-        if (pixelWidth (f) > kDisplayW)
-            f = key + "  1-7  +7 9-15";
-        if (pixelWidth (f) > kDisplayW)
-            f = key + "  +7 9-15";
-        footer (gi, f);
+        const bool any = s.lastPad >= 0;
+        const juce::String name = any ? juce::String (padChordName (s.mood, s.transpose, s.lastPad)) : juce::String ("--");
+        // altezza limitata: le gambe (j, g) non devono entrare nella riga sotto
+        text (gi, name, 0.0f, 32.0f, fitted (name, 24.0f, 88.0f));
+        // ogni fila di pad è un giro pronto da sinistra a destra: quale giro e a che passo si è
+        if (any)
+            pixelText (gi, "GIRO " + juce::String (s.lastPad / kLoopSteps + 1) + "  PASSO " + juce::String (s.lastPad % kLoopSteps + 1), 0, 43);
+        else
+            pixelText (gi, "UNA FILA = UN GIRO", 0, 43);
+        padMap (gi, gt, 93, 14, 7, s);
+        footer (gi, moodName (s));
     }
 
     void convert (Display& out) const

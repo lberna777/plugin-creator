@@ -5,7 +5,11 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
-project(MikroBridge VERSION 0.1.0)       # VERSION = unica fonte di verità (titolo della finestra)
+project(MikroBridge VERSION 0.2.0)       # VERSION = unica fonte di verità (titolo della finestra)
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # exe autonomo, senza Visual C++ Redistributable
+    add_compile_options(/utf-8)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -52,6 +56,17 @@ target_link_libraries(MikroBridge PRIVATE hidapi::hidapi juce::juce_gui_extra ju
 
 if(APPLE)
     target_include_directories(MikroBridge PRIVATE ${hidapi_SOURCE_DIR}/mac)   # hidapi_darwin.h
+endif()
+
+# --- Ponte intero senza hardware: report USB finti in ingresso, MIDI in uscita ---
+juce_add_console_app(MikroBridgeTests PRODUCT_NAME "MikroBridgeTests")
+target_sources(MikroBridgeTests PRIVATE tests/bridge_tests.cpp source/Bridge.cpp)
+target_include_directories(MikroBridgeTests PRIVATE source ../shared)
+target_compile_definitions(MikroBridgeTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(MikroBridgeTests PRIVATE hidapi::hidapi juce::juce_gui_basics juce::juce_audio_devices
+    PUBLIC juce::juce_recommended_config_flags)
+if(APPLE)
+    target_include_directories(MikroBridgeTests PRIVATE ${hidapi_SOURCE_DIR}/mac)
 endif()
 
 # --- Foglio di render del display (tutte le schermate, per controllare le sovrapposizioni) ---

@@ -1,0 +1,193 @@
+// Test del ponte intero senza hardware: entrano i report USB della Mikro, si controlla il MIDI che esce.
+#include "Bridge.h"
+
+#include <cstdio>
+
+using namespace mikro;
+
+static int failures = 0;
+#define CHECK(cond) do { if (! (cond)) { std::printf ("FALLITO %s:%d  %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
+
+struct Rig
+{
+    Bridge bridge { false };
+    std::vector<juce::MidiMessage> sent;
+    uint32_t bits = 0;
+    uint8_t encoder = 0;
+
+    Rig()
+    {
+        bridge.onSend = [this] (const juce::MidiMessage& m) { sent.push_back (m); };
+        sendButtons();   // il primo report fissa solo il punto di partenza
+        sent.clear();
+    }
+    void sendButtons()
+    {
+        bridge.testReport ({ kReportButtons, uint8_t (bits), uint8_t (bits >> 8), uint8_t (bits >> 16), uint8_t (bits >> 24), encoder });
+        bridge.testTick (0.0);
+    }
+    void press (ButtonId b, bool down) { bits = down ? bits | (1u << b) : bits & ~(1u << b); sendButtons(); }
+    void click (ButtonId b)            { press (b, true); press (b, false); }
+    void turn (int steps)              { encoder = uint8_t ((encoder + steps) & 15); sendButtons(); }
+    // Pressioni per pad fisico (0 = pad 1), ripetute finché il pad reagisce
+    void pads (std::initializer_list<int> held)
+    {
+        std::vector<uint8_t> r (65, 0);
+        r[0] = kReportPads;
+        for (int i = 0; i < kNumPads; ++i)
+        {
+            const bool on = std::find (held.begin(), held.end(), physicalPad (i)) != held.end();
+            const int p = on ? 2000 : 0;
+            r[size_t (1 + 2 * i)] = uint8_t (p & 0xFF);
+            r[size_t (2 + 2 * i)] = uint8_t (i << 4 | p >> 8);
+        }
+        for (int k = 0; k < 4; ++k)
+            bridge.testReport (r);
+    }
+    int count (bool on) const
+    {
+        int n = 0;
+        for (const auto& m : sent)
+            n += (on ? m.isNoteOn() : m.isNoteOff()) ? 1 : 0;
+        return n;
+    }
+    // Ogni nota accesa è stata spenta
+    bool allReleased() const
+    {
+        std::array<bool, 128> on {};
+        for (const auto& m : sent)
+            if (m.isNoteOnOrOff())
+                on[size_t (m.getNoteNumber())] = m.isNoteOn();
+        return std::find (on.begin(), on.end(), true) == on.end();
+    }
+};
+
+// Ogni effetto, scelto con GROUP e girato con la manopola: al DAW arriva il messaggio giusto, sul canale 1
+static void testKnobEffects()
+{
+    Rig r;
+    r.bridge.settings.knobFx = 0;
+    r.bridge.settings.arp[0] = true;   // così il giro comprende anche la velocità dell'arpeggiatore
+    r.turn (1);
+    CHECK (r.sent.back().isController() && r.sent.back().getChannel() == 16 && r.sent.back().getControllerNumber() == 14
+           && r.sent.back().getControllerValue() == 65);
+
+    for (int fx = 1; fx < kNumKnobFx; ++fx)
+    {
+        r.click (Group);
+        CHECK (r.bridge.settings.knobFx.load() == fx);
+        const auto& k = kKnobFx[fx];
+        const int direction = k.initial > 64 ? -1 : 1;
+        r.sent.clear();
+        r.turn (direction);
+
+        if (k.cc == kKnobFxArpRate)
+        {
+            CHECK (r.sent.empty() && r.bridge.settings.arpRate.load() == k.initial + 1);
+            r.click (EncoderPush);
+            CHECK (r.bridge.settings.arpRate.load() == k.initial);
+            continue;
+        }
+        CHECK (r.sent.size() == 1 && r.sent[0].getChannel() == 1);
+        const int want = k.initial + 3 * direction;
+        if (k.cc == kKnobFxPitchBend)
+            CHECK (r.sent[0].isPitchWheel() && r.sent[0].getPitchWheelValue() > 8192);
+        else
+            CHECK (r.sent[0].isController() && r.sent[0].getControllerNumber() == k.cc && r.sent[0].getControllerValue() == want);
+
+        r.press (Shift, true);   // SHIFT: regolazione fine, uno alla volta
+        r.sent.clear();
+        r.turn (direction);
+        r.press (Shift, false);
+        if (k.cc >= 0)
+            CHECK (r.sent.size() == 1 && r.sent[0].getControllerValue() == want + direction);
+
+        r.sent.clear();
+        r.click (EncoderPush);   // premuta: torna al valore iniziale
+        CHECK (r.sent.size() == 1);
+        if (k.cc == kKnobFxPitchBend)
+            CHECK (r.sent[0].getPitchWheelValue() == 8192);
+        else
+            CHECK (r.sent[0].getControllerValue() == k.initial);
+    }
+}
+
+static void testModes()
+{
+    Rig r;
+    static const int wantNotes[kNumModes] { 1, 1, 1, 3 };
+    for (int mode = 0; mode < kNumModes; ++mode)
+    {
+        CHECK (r.bridge.mode() == mode);
+        r.sent.clear();
+        r.pads ({ 0 });
+        CHECK (r.count (true) == wantNotes[mode]);
+        r.click (PadMode);   // si cambia modo tenendo il pad: niente note appese, e lo script lo sa
+        CHECK (r.count (false) >= wantNotes[mode]);
+        const int next = (mode + 1) % kNumModes;
+        CHECK (std::any_of (r.sent.begin(), r.sent.end(), [&] (const auto& m)
+               { return m.isController() && m.getChannel() == 16 && m.getControllerNumber() == Bridge::kModeCc && m.getControllerValue() == next; }));
+        r.pads ({});
+        CHECK (r.allReleased());
+        juce::Thread::sleep (40);   // oltre il blocco contro i doppi colpi
+    }
+    r.press (Shift, true); r.click (PadMode); r.press (Shift, false);
+    CHECK (r.bridge.chordMode());
+
+    r.sent.clear();   // lo script FL chiede il modo
+    r.bridge.testIncoming (juce::MidiMessage::controllerEvent (16, Bridge::kModeCc, 127));
+    r.bridge.testTick (0.0);
+    CHECK (r.sent.size() == 1 && r.sent[0].getControllerValue() == int (Mode::Chords));
+
+    r.click (NavRight);
+    CHECK (r.bridge.settings.mood.load() == 1);
+    r.click (NavLeft); r.click (NavLeft);
+    CHECK (r.bridge.settings.mood.load() == kNumMoods - 1);
+    const int before = r.bridge.noteForPad (0);
+    r.click (StepRight);
+    CHECK (r.bridge.noteForPad (0) == before + 12);
+}
+
+static void testArp()
+{
+    for (int mode = 0; mode < kNumModes; ++mode)
+    {
+        Rig r;
+        r.bridge.settings.mode = mode;
+        r.bridge.testTick (0.0);
+        r.click (NoteRepeat);
+        CHECK (r.bridge.arpOn());
+        r.bridge.testIncoming (juce::MidiMessage::controllerEvent (16, Bridge::kTempoHighCc, 1500 >> 7));   // 150 BPM dallo script
+        r.bridge.testIncoming (juce::MidiMessage::controllerEvent (16, Bridge::kTempoLowCc, 1500 & 127));
+        r.pads ({ 0 });
+        r.sent.clear();
+        for (int t = 1000; t < 2000; ++t)
+            r.bridge.testTick (t);
+        CHECK (r.count (true) == 10);   // 1/16 a 150 BPM = 100 ms
+        r.pads ({});
+        for (int t = 2000; t < 2300; ++t)
+            r.bridge.testTick (t);
+        CHECK (r.allReleased());
+
+        // spento dalla finestra mentre si suona: la nota si chiude
+        juce::Thread::sleep (40);
+        r.pads ({ 2 });
+        for (int t = 3000; t < 3030; ++t)
+            r.bridge.testTick (t);
+        r.bridge.settings.arp[mode] = false;
+        r.bridge.testTick (3030);
+        r.pads ({});
+        CHECK (r.allReleased());
+    }
+}
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    testKnobEffects();
+    testModes();
+    testArp();
+    if (failures == 0)
+        std::printf ("MikroBridgeTests: tutti i test passati\n");
+    return failures == 0 ? 0 : 1;
+}

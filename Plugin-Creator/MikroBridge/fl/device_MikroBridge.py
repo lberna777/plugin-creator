@@ -1,218 +1,248 @@
 # name=Mikro Bridge
 # supportedDevices=Mikro MK2 Bridge
 # Script controller di FL Studio per Mikro Bridge (Maschine Mikro MK2 senza software NI).
-# I tasti arrivano come CC sul canale controlli (16): CC 20-46, con SHIFT CC 70-96, SHIFT + pad 1-12 CC 102-113,
-# encoder CC 14 (SHIFT: CC 15) relativo, 64 = fermo. Le note dei pad passano allo strumento selezionato.
-# Le luci tornano al ponte come CC sullo stesso canale (porta d'uscita "Mikro MK2 Bridge", stesso numero di Port).
-# I CC non usati qui restano liberi: si collegano con "Link to controller".
+# Lavora solo quando succede qualcosa: niente OnIdle, che FL chiama una cinquantina di volte al secondo.
+#
+# Cosa fa:
+#   PAD MODE       seleziona il canale "Batteria", "808", "Melodia" o "Accordi" (lo cerca per nome)
+#   PLAY REC RESTART (stop)   GRID (metronomo)   ERASE e SHIFT + pad 1 (annulla)   SHIFT + pad 2 (ripeti)
+#   manopola       volume e pan del canale, filtro e altri effetti sul plugin; effetto "FL" = scorri
+#   FPC            i 16 pad seguono le note del kit caricato, anche se non sono consecutive
+# I CC che non usa restano liberi: si collegano con "Link to controller".
 
 import channels
 import device
 import general
 import midi
 import mixer
-import patterns
+import plugins
 import transport
 import ui
 
-CTRL_CHANNEL = 15   # canale 16, contato da 0 come in FL
+PAD_CHANNEL, CTRL_CHANNEL = 0, 15   # canali 1 e 16, contati da 0 come in FL
 
-# Indici dei tasti come in Mikro Bridge (MikroProtocol.h, kButtons): CC = 20 + indice, con SHIFT 70 + indice
-PLAY, REC, RESTART, ERASE, GRID, STEP_L, STEP_R, NOTE_REPEAT, SAMPLING, BROWSE, GROUP, MAIN, \
-    NAV_L, NAV_R, NAV, CONTROL, F1, F2, F3, SCENE, PATTERN, VIEW, DUPLICATE, SELECT, SOLO, MUTE, ENCODER = range(27)
+# Come in Mikro Bridge (Bridge.h, MikroProtocol.h): CC = 20 + indice del tasto
+CC_PLAY, CC_REC, CC_RESTART, CC_ERASE, CC_GRID = 20, 21, 22, 23, 24
+CC_UNDO, CC_REDO = 102, 103                    # SHIFT + pad 1 e 2
+CC_ENCODER, CC_SHIFT_ENCODER = 14, 15          # relativo, 64 = fermo
+CC_MODE, CC_TEMPO_HIGH, CC_TEMPO_LOW = 117, 118, 119
 
-CC_BUTTON, CC_SHIFT_BUTTON, CC_SHIFT_PAD = 20, 70, 102
-CC_ENCODER, CC_SHIFT_ENCODER = 14, 15
+MODE_CHANNELS = ("batteria", "808", "melodia", "accordi")
+
+CC_VOLUME, CC_PAN = 7, 10
+# Effetti della manopola sui plugin di FL (FLEX...): si cerca un parametro che contenga una di queste parole.
+# Sui VST si manda invece il CC vero, che FL espone come parametro 4096 + CC.
+KNOB_PARAMS = {
+    74: ("cutoff", "filter freq"),
+    71: ("resonance", "filter res"),
+    91: ("reverb mix", "reverb level", "reverb wet", "reverb"),
+    93: ("delay mix", "delay level", "delay wet", "delay", "chorus"),
+    73: ("attack",),
+    72: ("release",),
+    1: ("mod wheel", "modulation"),
+    11: ("expression",),
+}
+VST_PARAM_COUNT, VST_FIRST_CC = 4240, 4096
+MAX_PARAMS = 512          # oltre non si cerca: nessun plugin di FL ne ha tanti
+
+FIRST_DRUM_NOTE = 36      # il ponte manda C1 e seguenti, consecutive
+
+lastLeds = {}
+lastTempo = [0]
+paramCache = {}           # (canale, plugin, CC) -> indice del parametro, o None
+padNotes = {}             # canale -> note dei pad di FPC, dalla più bassa
 
 
-# ------------------------------------------------------------------ azioni
+# ------------------------------------------------------------------ verso il ponte
+
+def sendCC(cc, value):
+    if device.isAssigned():
+        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + CTRL_CHANNEL + (cc << 8) + (value << 16))
+
+
+def sendLed(cc, on):
+    on = bool(on)
+    if lastLeds.get(cc) != on:
+        lastLeds[cc] = on
+        sendCC(cc, 127 if on else 0)
+
+
+def refreshLeds():
+    sendLed(CC_PLAY, transport.isPlaying())
+    sendLed(CC_REC, transport.isRecording())
+    sendLed(CC_GRID, ui.isMetronomeEnabled())
+
+
+def refreshTempo():
+    """Il tempo del progetto, in decimi di BPM: l'arpeggiatore va a tempo senza impostare il clock MIDI."""
+    tempo = mixer.getCurrentTempo()
+    if tempo > 1000:      # secondo la versione, FL lo dà in BPM o in millesimi di BPM
+        tempo /= 1000.0
+    tempo = int(round(tempo * 10))
+    if tempo != lastTempo[0]:
+        lastTempo[0] = tempo
+        sendCC(CC_TEMPO_HIGH, (tempo >> 7) & 127)
+        sendCC(CC_TEMPO_LOW, tempo & 127)
+
+
+def sync():
+    """Stato completo, poi si chiede al ponte in che modo è."""
+    lastLeds.clear()
+    lastTempo[0] = 0
+    paramCache.clear()
+    padNotes.clear()
+    refreshLeds()
+    refreshTempo()
+    sendCC(CC_MODE, 127)
+
+
+# ------------------------------------------------------------------ canali e plugin
+
+def selectedChannel():
+    return channels.selectedChannel() if channels.channelCount() > 0 else -1
+
+
+def selectMode(mode):
+    if not 0 <= mode < len(MODE_CHANNELS):
+        return
+    wanted = MODE_CHANNELS[mode]
+    names = [channels.getChannelName(i).strip().lower() for i in range(channels.channelCount())]
+    match = [i for i, n in enumerate(names) if n == wanted] or [i for i, n in enumerate(names) if n.startswith(wanted)]
+    if match:
+        channels.selectOneChannel(match[0])
+    else:
+        ui.setHintMsg("Mikro Bridge: manca un canale di nome " + wanted.capitalize())
+
+
+def pluginName(channel):
+    return plugins.getPluginName(channel) if plugins.isValid(channel) else ""
+
+
+def fpcNotes(channel):
+    """Note dei pad di FPC, in ordine. Vuota se il canale non è un FPC."""
+    if channel not in padNotes:
+        notes = []
+        if pluginName(channel) == "FPC":
+            count = plugins.getPadInfo(channel, -1, 0)
+            pads = [plugins.getPadInfo(channel, -1, 1, pad) for pad in range(count)]
+            bankA = sorted(set(pads[:16]))
+            notes = bankA + sorted(set(pads[16:]) - set(bankA))     # STEP > passa al secondo banco
+        padNotes[channel] = notes
+    return padNotes[channel]
+
+
+def findParam(channel, name, cc):
+    key = (channel, name, cc)
+    if key not in paramCache:
+        count = plugins.getParamCount(channel)
+        found = None
+        if count >= VST_PARAM_COUNT:
+            found = VST_FIRST_CC + cc
+        else:
+            names = [plugins.getParamName(i, channel).lower() for i in range(min(count, MAX_PARAMS))]
+            for word in KNOB_PARAMS[cc]:
+                match = [i for i, n in enumerate(names) if word in n]
+                if match:
+                    found = match[0]
+                    break
+        paramCache[key] = found
+    return paramCache[key]
+
+
+def turnEffect(cc, value):
+    """True se l'effetto è arrivato al canale. Se no il CC prosegue in FL come un CC qualunque."""
+    channel = selectedChannel()
+    if channel < 0:
+        return False
+    if cc == CC_VOLUME:
+        channels.setChannelVolume(channel, value / 127.0)
+        return True
+    if cc == CC_PAN:
+        channels.setChannelPan(channel, max(-1.0, min(1.0, (value - 64) / 63.0)))
+        return True
+    if cc not in KNOB_PARAMS or not plugins.isValid(channel):
+        return False
+    param = findParam(channel, pluginName(channel), cc)
+    if param is None:
+        return False
+    plugins.setParamValue(value / 127.0, param, channel)
+    return True
+
+
+# ------------------------------------------------------------------ messaggi dal ponte
+
+def onNote(event):
+    notes = fpcNotes(selectedChannel())
+    pad = event.data1 - FIRST_DRUM_NOTE
+    if 0 <= pad < len(notes):
+        event.data1 = notes[pad]     # la nota prosegue verso FL, cambiata
+
 
 def transportButton(command):
-    """Comandi di FL che vogliono premuto/rilasciato (2 = premuto, 0 = rilasciato)."""
+    """Comandi di FL che vogliono premuto e rilasciato (2 = premuto, 0 = rilasciato)."""
     return lambda pressed, flags: transport.globalTransport(command, 2 if pressed else 0, flags)
 
 
 def onPress(action):
-    """Azioni che scattano solo alla pressione."""
-    def run(pressed, flags):
-        if pressed:
-            action()
-    return run
+    return lambda pressed, flags: action() if pressed else None
 
 
-def toggleWindow(window):
-    def run():
-        if ui.getVisible(window) and ui.getFocused(window):
-            ui.hideWindow(window)
-        else:
-            ui.showWindow(window)
-            ui.setFocused(window)
-    return run
-
-
-def stepChannel(delta):
-    def run():
-        count = channels.channelCount()
-        if count > 0:
-            channels.selectOneChannel((channels.selectedChannel() + delta) % count)
-    return run
-
-
-def stepMixerTrack(delta):
-    def run():
-        mixer.setTrackNumber(max(0, min(mixer.trackCount() - 1, mixer.trackNumber() + delta)))
-    return run
-
-
-def stepPattern(delta):
-    def run():
-        patterns.jumpToPattern(max(1, patterns.patternNumber() + delta))
-    return run
-
-
-def selectedChannel():
-    return channels.selectedChannel()
-
-
-def togglePlugin():
-    if channels.channelCount() > 0:
-        channels.showEditor(selectedChannel())
-
-
-def toggleChannelSettings():
-    if channels.channelCount() > 0:
-        channels.showCSForm(selectedChannel(), -1)
-
-
-def muteChannel():
-    if channels.channelCount() > 0:
-        channels.muteChannel(selectedChannel())
-
-
-def soloChannel():
-    if channels.channelCount() > 0:
-        channels.soloChannel(selectedChannel())
-
-
-def quantize(startOnly):
-    def run():
-        if channels.channelCount() > 0:
-            channels.quickQuantize(selectedChannel(), startOnly)
-    return run
-
-
-# Tasto -> (azione, azione con SHIFT). None = CC libero per "Link to controller"
 BUTTONS = {
-    PLAY:        (transportButton(midi.FPT_Play),        transportButton(midi.FPT_Loop)),          # play/pausa | pattern/song
-    REC:         (transportButton(midi.FPT_Record),      transportButton(midi.FPT_CountDown)),     # rec | conto alla rovescia
-    RESTART:     (transportButton(midi.FPT_Stop),        transportButton(midi.FPT_LoopRecord)),    # stop | loop record
-    ERASE:       (transportButton(midi.FPT_Delete),      transportButton(midi.FPT_Cut)),           # elimina | taglia
-    GRID:        (transportButton(midi.FPT_Snap),        transportButton(midi.FPT_SnapMode)),      # snap on/off | tipo di snap
-    STEP_L:      (transportButton(midi.FPT_Rewind),      onPress(lambda: transport.globalTransport(midi.FPT_MarkerJumpJog, -1))),
-    STEP_R:      (transportButton(midi.FPT_FastForward), onPress(lambda: transport.globalTransport(midi.FPT_MarkerJumpJog, 1))),
-    NOTE_REPEAT: (transportButton(midi.FPT_Metronome),   transportButton(midi.FPT_TapTempo)),      # metronomo | tap tempo
-    SAMPLING:    (transportButton(midi.FPT_WaitForInput), transportButton(midi.FPT_Overdub)),      # attendi input | overdub
-    BROWSE:      (onPress(toggleWindow(midi.widBrowser)), onPress(lambda: ui.showWindow(midi.widPluginPicker))),
-    GROUP:       (None, None),                            # la sua luce mostra il modo dei pad: libero
-    MAIN:        (onPress(toggleWindow(midi.widMixer)),   None),
-    NAV_L:       (onPress(stepChannel(-1)),               onPress(stepMixerTrack(-1))),
-    NAV_R:       (onPress(stepChannel(1)),                onPress(stepMixerTrack(1))),
-    NAV:         (transportButton(midi.FPT_Escape),       None),
-    CONTROL:     (onPress(togglePlugin),                  onPress(toggleChannelSettings)),
-    F1:          (onPress(toggleWindow(midi.widPlaylist)), transportButton(midi.FPT_Save)),
-    F2:          (onPress(toggleWindow(midi.widPianoRoll)), transportButton(midi.FPT_SaveNew)),
-    F3:          (onPress(toggleWindow(midi.widChannelRack)), None),
-    SCENE:       (transportButton(midi.FPT_AddMarker),    None),
-    PATTERN:     (onPress(stepPattern(1)),                onPress(stepPattern(-1))),
-    VIEW:        (transportButton(midi.FPT_NextWindow),   None),
-    DUPLICATE:   (transportButton(midi.FPT_Copy),         transportButton(midi.FPT_Paste)),
-    SELECT:      (transportButton(midi.FPT_Insert),       None),
-    SOLO:        (onPress(soloChannel),                   onPress(lambda: mixer.soloTrack(mixer.trackNumber()))),
-    MUTE:        (onPress(muteChannel),                   onPress(lambda: mixer.muteTrack(mixer.trackNumber()))),
-    ENCODER:     (transportButton(midi.FPT_Enter),        None),
-}
-
-# SHIFT + pad (indice 0 = pad 1), le funzioni stampate sotto i pad della Mikro
-SHIFT_PADS = {
-    0: onPress(general.undoUp),                    # UNDO
-    1: onPress(general.undoDown),                  # REDO
-    2: onPress(general.undoUp),                    # STEP UNDO
-    3: onPress(general.undoDown),                  # STEP REDO
-    4: onPress(quantize(0)),                       # QUANTIZE
-    5: onPress(quantize(1)),                       # QUANTIZE 50%: solo gli inizi delle note
-    6: transportButton(midi.FPT_NudgeMinus),       # NUDGE <
-    7: transportButton(midi.FPT_NudgePlus),        # NUDGE >
-    10: transportButton(midi.FPT_Copy),            # COPY
-    11: transportButton(midi.FPT_Paste),           # PASTE
+    CC_PLAY: transportButton(midi.FPT_Play),
+    CC_REC: transportButton(midi.FPT_Record),
+    CC_RESTART: transportButton(midi.FPT_Stop),
+    CC_GRID: transportButton(midi.FPT_Metronome),
+    CC_ERASE: onPress(general.undoUp),
+    CC_UNDO: onPress(general.undoUp),
+    CC_REDO: onPress(general.undoDown),
 }
 
 
 def OnMidiMsg(event):
-    if event.midiId != midi.MIDI_CONTROLCHANGE or event.midiChan != CTRL_CHANNEL:
-        return   # note dei pad e altro: a FL come sempre
+    if event.midiChan == PAD_CHANNEL:
+        if event.midiId in (midi.MIDI_NOTEON, midi.MIDI_NOTEOFF):
+            onNote(event)
+        elif event.midiId == midi.MIDI_CONTROLCHANGE and turnEffect(event.data1, event.data2):
+            event.handled = True
+        return   # note, pitch bend e il resto: a FL come sempre
+
+    if event.midiChan != CTRL_CHANNEL or event.midiId != midi.MIDI_CONTROLCHANGE:
+        return
 
     cc, value = event.data1, event.data2
-
-    if cc in (CC_ENCODER, CC_SHIFT_ENCODER):
-        delta = value - 64
-        if delta != 0:
-            if cc == CC_ENCODER:
-                transport.globalTransport(midi.FPT_Jog, delta, event.pmeFlags)        # sposta la selezione / posizione
-            else:
-                transport.globalTransport(midi.FPT_TempoJog, delta * 10, event.pmeFlags)   # tempo, 1 BPM a scatto
-        event.handled = True
+    if cc == CC_MODE:
+        selectMode(value)
+    elif cc == CC_ENCODER:
+        transport.globalTransport(midi.FPT_Jog, value - 64, event.pmeFlags)               # posizione / selezione
+    elif cc == CC_SHIFT_ENCODER:
+        transport.globalTransport(midi.FPT_TempoJog, (value - 64) * 10, event.pmeFlags)   # tempo, 1 BPM a scatto
+    elif cc in BUTTONS:
+        BUTTONS[cc](value > 0, event.pmeFlags)
+    else:
         return
-
-    action = None
-    if CC_BUTTON <= cc < CC_BUTTON + 27:
-        action = BUTTONS.get(cc - CC_BUTTON, (None, None))[0]
-    elif CC_SHIFT_BUTTON <= cc < CC_SHIFT_BUTTON + 27:
-        action = BUTTONS.get(cc - CC_SHIFT_BUTTON, (None, None))[1]
-    elif CC_SHIFT_PAD <= cc < CC_SHIFT_PAD + 12:
-        action = SHIFT_PADS.get(cc - CC_SHIFT_PAD)
-
-    if action is not None:
-        action(value > 0, event.pmeFlags)
-        event.handled = True
+    event.handled = True
 
 
-# ------------------------------------------------------------------ luci
-
-lastLeds = {}
-
-
-def sendLed(button, on):
-    cc = CC_BUTTON + button
-    if lastLeds.get(cc) == on:
-        return
-    lastLeds[cc] = on
-    if device.isAssigned():
-        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + CTRL_CHANNEL + (cc << 8) + ((127 if on else 0) << 16))
-
-
-def refreshLeds():
-    sendLed(PLAY, transport.isPlaying())
-    sendLed(REC, transport.isRecording())
-    sendLed(NOTE_REPEAT, ui.isMetronomeEnabled())
-    sendLed(GRID, ui.getSnapMode() != midi.Snap_None)
-    hasChannel = channels.channelCount() > 0
-    sendLed(MUTE, hasChannel and channels.isChannelMuted(selectedChannel()))
-    sendLed(SOLO, hasChannel and channels.isChannelSolo(selectedChannel()))
-
+# ------------------------------------------------------------------ avvisi da FL
 
 def OnInit():
-    lastLeds.clear()
-    refreshLeds()
+    sync()
 
 
 def OnDeInit():
     for cc in list(lastLeds):
-        sendLed(cc - CC_BUTTON, False)
+        sendLed(cc, False)
+
+
+def OnProjectLoad(status):
+    if status == midi.PL_LoadOk:
+        sync()
 
 
 def OnRefresh(flags):
-    refreshLeds()
-
-
-def OnIdle():
-    refreshLeds()
+    if flags & midi.HW_Dirty_LEDs:
+        refreshLeds()
+        refreshTempo()
+    if flags & midi.HW_ChannelEvent:    # canali o plugin cambiati: le ricerche fatte non valgono più
+        paramCache.clear()
+        padNotes.clear()

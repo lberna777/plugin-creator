@@ -4,12 +4,16 @@ namespace
 {
 namespace Col
 {
-const juce::Colour bg (0xff16171a), panel (0xff222428), text (0xffd8d8d8), dim (0xff8a8d93),
-                   pad (0xff2e3036), hit (0xfff2f2f2), drum (0xffe0782a), keys (0xff2a7fe0), ok (0xff4cc26b),
-                   warn (0xffe0b42a);
+const juce::Colour bg (0xff16171a), text (0xffd8d8d8), dim (0xff8a8d93), pad (0xff2e3036), hit (0xfff2f2f2),
+                   ok (0xff4cc26b), warn (0xffe0b42a);
+// gli stessi colori delle luci dei pad: arancio batteria, rosso 808, blu melodia, verde accordi
+const juce::Colour mode[mikro::kNumModes] { juce::Colour (0xffe0782a), juce::Colour (0xffd8404a),
+                                            juce::Colour (0xff2a7fe0), juce::Colour (0xff3aa655) };
 }
 
-constexpr int kMargin = 16, kRowH = 26, kLabelW = 118, kGap = 8;
+constexpr const char* kModeNames[mikro::kNumModes] { "Batteria", "808", "Melodia", "Accordi" };
+constexpr int kMargin = 20, kRowH = 28, kGap = 8, kSection = 18, kLabelW = 110, kTitleH = 20, kLeftW = 320;
+constexpr int kSettingsVersion = 2;   // 2 = modi e atmosfere al posto di tonalità e scala
 }
 
 // ---------------------------------------------------------------- griglia dei pad
@@ -19,69 +23,64 @@ class MainComponent::PadGrid final : public juce::Component
 public:
     explicit PadGrid (Bridge& b) : bridge (b) {}
 
+    // true se c'è qualcosa di nuovo da disegnare: a riposo la finestra non consuma niente
+    bool update()
+    {
+        std::array<int, 4 + 3 * 16> now {};
+        now[0] = bridge.mode();
+        now[1] = bridge.settings.mood.load();
+        now[2] = bridge.settings.transpose.load();
+        now[3] = bridge.settings.base[bridge.mode()].load();
+        for (size_t p = 0; p < 16; ++p)
+        {
+            now[4 + p]  = juce::jlimit (0, 100, bridge.mirror.pressure[p].load() / 32);
+            now[20 + p] = bridge.mirror.velocity[p].load();
+            now[36 + p] = bridge.mirror.feedback[p].load();
+        }
+        return std::exchange (shown, now) != now;
+    }
+
     void paint (juce::Graphics& g) override
     {
-        const bool keys = bridge.usesKeyBase();
-        const bool chords = bridge.chordMode();
+        const auto colour = Col::mode[bridge.mode()];
+        const bool chords = bridge.chordMode(), drums = bridge.mode() == int (mikro::Mode::Drums);
         const float cell = float (getWidth()) / 4.0f, gap = cell * 0.08f;
 
         for (int p = 0; p < 16; ++p)
         {
             const int col = p % 4, row = 3 - p / 4;   // pad 1 in basso a sinistra
-            auto r = juce::Rectangle<float> (col * cell, row * cell, cell, cell).reduced (gap * 0.5f);
-
-            const int vel = bridge.mirror.velocity[p].load();
-            const float press = juce::jlimit (0.0f, 1.0f, bridge.mirror.pressure[p].load() / 3200.0f);
-            const int note = bridge.noteForPad (p);
+            const auto r = juce::Rectangle<float> (float (col) * cell, float (row) * cell, cell, cell).reduced (gap * 0.5f);
+            const int vel = shown[size_t (20 + p)];
+            const float press = float (shown[size_t (4 + p)]) / 100.0f;
 
             g.setColour (Col::pad);
             g.fillRoundedRectangle (r, 5.0f);
-
             if (press > 0.02f)   // pressione grezza, anche sotto soglia: utile per tarare
             {
-                auto fill = r.withTrimmedTop (r.getHeight() * (1.0f - press));
-                g.setColour ((keys ? Col::keys : Col::drum).withAlpha (0.35f));
-                g.fillRoundedRectangle (fill, 5.0f);
+                g.setColour (colour.withAlpha (0.35f));
+                g.fillRoundedRectangle (r.withTrimmedTop (r.getHeight() * (1.0f - press)), 5.0f);
             }
             if (vel > 0)
             {
-                g.setColour (Col::hit.withAlpha (0.25f + 0.6f * vel / 127.0f));
+                g.setColour (Col::hit.withAlpha (0.25f + 0.6f * float (vel) / 127.0f));
                 g.fillRoundedRectangle (r, 5.0f);
             }
-            else if (bridge.mirror.feedback[p].load() > 0)
+            else if (shown[size_t (36 + p)] > 0)
             {
                 g.setColour (Col::ok.withAlpha (0.5f));
                 g.drawRoundedRectangle (r.reduced (1.5f), 5.0f, 3.0f);
             }
 
-            g.setColour (vel > 0 ? Col::bg : Col::dim);
-            g.setFont (juce::FontOptions (11.0f));
-            g.drawText (juce::String (p + 1), r.reduced (6.0f), juce::Justification::topLeft);
             g.setColour (vel > 0 ? Col::bg : Col::text);
-            if (chords)   // nome dell'accordo e grado: "Am" sopra, "vi" sotto
-            {
-                const auto label = bridge.chordLabel (p);
-                g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-                g.drawText (label.upToFirstOccurrenceOf (" ", false, false), r.withTrimmedBottom (r.getHeight() * 0.25f), juce::Justification::centred);
-                g.setColour (vel > 0 ? Col::bg : Col::dim);
-                g.setFont (juce::FontOptions (11.5f));
-                g.drawText (label.fromFirstOccurrenceOf (" ", false, false), r.withTrimmedTop (r.getHeight() * 0.45f), juce::Justification::centred);
-            }
-            else
-            {
-                g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-                g.drawText (Bridge::noteName (note), r, juce::Justification::centred);
-            }
-            if (vel > 0)
-            {
-                g.setFont (juce::FontOptions (11.0f));
-                g.drawText (juce::String (vel), r.reduced (6.0f), juce::Justification::bottomRight);
-            }
+            g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+            g.drawText (drums ? juce::String (p + 1) : chords ? bridge.chordLabel (p) : Bridge::noteName (bridge.noteForPad (p)),
+                        r, juce::Justification::centred);
         }
     }
 
 private:
     Bridge& bridge;
+    std::array<int, 4 + 3 * 16> shown {};
 };
 
 // ---------------------------------------------------------------- specchio del display
@@ -116,126 +115,102 @@ private:
 
 MainComponent::MainComponent (Bridge& b, juce::PropertiesFile& p) : bridge (b), props (p)
 {
+    auto& s = bridge.settings;
+    load();
+
     grid = std::make_unique<PadGrid> (bridge);
     addAndMakeVisible (*grid);
     display = std::make_unique<DisplayMirror> (bridge);
     addAndMakeVisible (*display);
 
-    status.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    addAndMakeVisible (status);
-
-    legend.setFont (juce::FontOptions (12.5f));
-    legend.setColour (juce::Label::textColourId, Col::dim);
-    legend.setJustificationType (juce::Justification::topLeft);
-    legend.setText (juce::String ("Nel DAW scegli \"") + Bridge::kPortName + "\" come ingresso MIDI (e come uscita, se vuoi le luci).\n"
-                    "Pad: note sul canale pad.  PAD MODE: batteria / tastiera in scala / accordi (pad 1-7 = gradi I-VII, 9-15 con la settima).  SHIFT + PAD MODE: armonia.  GROUP: effetto della manopola (premuta = reset).  SHIFT + GROUP: arpeggiatore.  SHIFT + pad 13/14: semitono (in scala: tonalita'), 15/16: banco o ottava.\n"
-                    "Tasti: CC 20-46 sul canale controlli (con SHIFT: CC 70-96).  SHIFT + pad 1-12: CC 102-113.  Encoder: CC 14 relativo (SHIFT: CC 15).",
-                    juce::dontSendNotification);
-    addAndMakeVisible (legend);
-
-    mode.addItem ("Batteria (16 pad)", 1);
-    mode.addItem ("Tastiera (in scala)", 2);
-    mode.addItem ("Accordi (pad = grado)", 3);
-    for (int r = 0; r < 12; ++r)
-        root.addItem (scales::kRootNames[r], r + 1);
-    for (int i = 0; i < scales::kNumScales; ++i)
-        scale.addItem (scales::kScales[i].name, i + 1);
-    for (int ch = 1; ch <= 16; ++ch)
+    for (auto* l : { &usbStatus, &midiStatus })
     {
-        padCh.addItem (juce::String (ch), ch);
-        ctrlCh.addItem (juce::String (ch), ch);
+        l->setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        l->setMinimumHorizontalScale (0.8f);
+        addAndMakeVisible (l);
     }
-    curve.addItem ("Morbida", 1);
-    curve.addItem ("Lineare", 2);
-    curve.addItem ("Dura", 3);
-    curve.addItem ("Fissa (127)", 4);
+    hint.setFont (juce::FontOptions (13.0f));
+    hint.setColour (juce::Label::textColourId, Col::dim);
+    hint.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (hint);
 
-    threshold.setSliderStyle (juce::Slider::LinearHorizontal);
-    threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
-    threshold.setRange (60.0, 1200.0, 10.0);
-    crosstalk.setSliderStyle (juce::Slider::LinearHorizontal);
-    crosstalk.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
-    crosstalk.setRange (0.0, 80.0, 1.0);
-    crosstalk.setTextValueSuffix (" %");
-    ledLevel.setSliderStyle (juce::Slider::LinearHorizontal);
-    ledLevel.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
-    ledLevel.setRange (5.0, 100.0, 5.0);
-    ledLevel.setTextValueSuffix (" %");
-    ledLevel.setTooltip ("Luci piu' basse = meno corrente. Se la Mikro si spegne e riparte, abbassale o collegala direttamente al Mac");
-    crosstalk.setTooltip ("Colpi fantasma: un pad parte solo se ha almeno questa % della pressione del pad piu' premuto. 0 = spento");
+    auto title = [this] (juce::Label& l, const char* t)
+    {
+        l.setText (t, juce::dontSendNotification);
+        l.setFont (juce::FontOptions (13.0f));
+        l.setColour (juce::Label::textColourId, Col::dim);
+        l.setBorderSize ({ 0, 0, 0, 0 });
+        addAndMakeVisible (l);
+    };
+    title (modeTitle, "Cosa suoni (PAD MODE)");
+    title (moodTitle, "Atmosfera (NAV < >)");
+    title (arpTitle, "Arpeggiatore (NOTE REPEAT)");
+    title (knobTitle, "Manopola (GROUP)");
 
-    addRow (modeL, mode, "Modo");
-    addRow (baseL, base, "Pad 1 suona");
-    addRow (rootL, root, juce::String (juce::CharPointer_UTF8 ("Tonalit\xc3\xa0")));
-    addRow (scaleL, scale, "Scala (tastiera)");
-    addRow (padChL, padCh, "Canale pad");
-    addRow (ctrlChL, ctrlCh, "Canale controlli");
-    addRow (curveL, curve, "Velocity");
-    addRow (threshL, threshold, "Soglia colpo");
-    addRow (crosstalkL, crosstalk, "Anti-fantasma");
-    addRow (ledLevelL, ledLevel, "Luminosita' luci");
-    addAndMakeVisible (harmony);
+    auto addButton = [this] (juce::OwnedArray<juce::TextButton>& list, const char* name, std::function<void()> onClick)
+    {
+        auto* button = list.add (new juce::TextButton (name));
+        button->setColour (juce::TextButton::buttonColourId, Col::pad);
+        button->setColour (juce::TextButton::textColourOffId, Col::text);
+        button->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        button->onClick = std::move (onClick);
+        addAndMakeVisible (button);
+    };
+    for (int i = 0; i < mikro::kNumModes; ++i)
+        addButton (modes, kModeNames[i], [this, i] { bridge.settings.mode = i; });
+    for (int i = 0; i < mikro::kNumMoods; ++i)
+        addButton (moods, mikro::kMoods[i].name, [this, i] { bridge.settings.mood = i; bridge.settings.transpose = 0; });
 
-    // ---- manopola e arpeggiatore
-    for (int i = 0; i < mikro::kNumKnobFx; ++i)
-        knob.addItem (mikro::kKnobFx[i].name, i + 1);
     for (int i = 0; i < mikro::kNumArpPatterns; ++i)
         arpPattern.addItem (mikro::kArpPatternNames[i], i + 1);
     for (int i = 0; i < mikro::kNumArpRates; ++i)
         arpRate.addItem (mikro::kArpRateNames[i], i + 1);
-    for (int o = 1; o <= 3; ++o)
-        arpOct.addItem (juce::String (o) + (o == 1 ? " ottava" : " ottave"), o);
-    for (auto* sl : { &arpGate, &arpBpm })
-    {
-        sl->setSliderStyle (juce::Slider::LinearHorizontal);
-        sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
-    }
-    arpGate.setRange (5.0, 98.0, 1.0);
-    arpGate.setTextValueSuffix (" %");
-    arpBpm.setRange (40.0, 240.0, 1.0);
-    arpBpm.setTextValueSuffix (" BPM");
-    arpBpm.setTooltip ("Tempo dell'arpeggiatore se FL non manda il clock MIDI alla porta Mikro MK2 Bridge");
-    addRow (knobL, knob, "Manopola (GROUP)");
+    for (int i = 0; i < mikro::kNumKnobFx; ++i)
+        knob.addItem (mikro::kKnobFx[i].name, i + 1);
     addAndMakeVisible (arpOn);
+    addAndMakeVisible (arpLatch);
+    arpLatch.setButtonText ("Continua anche se stacco le dita");
     addRow (arpPatternL, arpPattern, "Ordine");
     addRow (arpRateL, arpRate, "Velocita'");
-    addRow (arpOctL, arpOct, "Estensione");
-    addRow (arpGateL, arpGate, "Durata nota");
-    addRow (arpBpmL, arpBpm, "Tempo senza clock");
-    addAndMakeVisible (arpLatch);
-    addAndMakeVisible (aftertouch);
+    addAndMakeVisible (knob);
+
+    arpOn.onClick       = [this] { bridge.settings.arp[bridge.mode()] = arpOn.getToggleState(); };
+    arpLatch.onClick    = [&s, this] { s.arpLatch = arpLatch.getToggleState(); };
+    arpPattern.onChange = [&s, this] { s.arpPattern = arpPattern.getSelectedId() - 1; };
+    arpRate.onChange    = [&s, this] { s.arpRate = arpRate.getSelectedId() - 1; };
+    knob.onChange       = [&s, this] { s.knobFx = knob.getSelectedId() - 1; };
+
+    // ---- regolazioni
+    tuning.setColour (juce::TextButton::buttonColourId, Col::pad);
+    tuning.onClick = [this] { showTuning (! tuningShown); };
+    addAndMakeVisible (tuning);
+    for (const char* n : { "Morbida", "Lineare", "Dura", "Fissa (127)" })
+        curve.addItem (n, curve.getNumItems() + 1);
+    curve.onChange = [&s, this] { s.curve = curve.getSelectedId() - 1; };
+    addSlider (threshold, 60.0, 1200.0, 10.0, {}, s.threshold);
+    addSlider (crosstalk, 0.0, 80.0, 1.0, " %", s.crosstalk);
+    addSlider (ledLevel, 5.0, 100.0, 5.0, " %", s.ledLevel);
+    addSlider (arpOct, 1.0, 3.0, 1.0, {}, s.arpOctaves);
+    addSlider (arpGate, 5.0, 98.0, 1.0, " %", s.arpGate);
+    addSlider (arpBpm, 40.0, 240.0, 1.0, " BPM", s.arpBpm);
+    addRow (thresholdL, threshold, "Soglia colpo");
+    addRow (crosstalkL, crosstalk, "Anti-fantasma");
+    addRow (curveL, curve, "Tocco");
+    addRow (ledLevelL, ledLevel, "Luci");
+    addRow (arpOctL, arpOct, "Ottave arp");
+    addRow (arpGateL, arpGate, "Durata arp");
+    addRow (arpBpmL, arpBpm, "Tempo senza FL");
+    crosstalk.setTooltip ("Colpi fantasma: un pad parte solo se ha almeno questa % della pressione del pad piu' premuto. 0 = spento");
+    ledLevel.setTooltip ("Luci piu' basse = meno corrente. Se la Mikro si spegne e riparte, abbassale o collegala direttamente al computer");
+    arpBpm.setTooltip ("Usato solo se FL Studio non dice il suo tempo");
+    flipped.onClick = [&s, this] { s.flippedPads = flipped.getToggleState(); };
     addAndMakeVisible (flipped);
 
-    load();
-
-    mode.onChange   = [this] { bridge.settings.mode = mode.getSelectedId() - 1; save(); };
-    base.onChange   = [this]
-    {
-        auto& target = bridge.usesKeyBase() ? bridge.settings.keyBase : bridge.settings.drumBase;
-        target = base.getSelectedId() - 1;
-        save();
-    };
-    root.onChange   = [this] { bridge.settings.root = root.getSelectedId() - 1; save(); };
-    scale.onChange  = [this] { bridge.settings.scale = scale.getSelectedId() - 1; save(); };
-    padCh.onChange  = [this] { bridge.settings.padChannel = padCh.getSelectedId(); save(); };
-    ctrlCh.onChange = [this] { bridge.settings.ctrlChannel = ctrlCh.getSelectedId(); save(); };
-    curve.onChange  = [this] { bridge.settings.curve = curve.getSelectedId() - 1; save(); };
-    threshold.onValueChange = [this] { bridge.settings.threshold = int (threshold.getValue()); save(); };
-    crosstalk.onValueChange = [this] { bridge.settings.crosstalk = int (crosstalk.getValue()); save(); };
-    ledLevel.onValueChange  = [this] { bridge.settings.ledLevel = int (ledLevel.getValue()); save(); };
-    harmony.onClick    = [this] { bridge.settings.harmony = harmony.getToggleState(); save(); };
-    knob.onChange       = [this] { bridge.settings.knobFx = knob.getSelectedId() - 1; save(); };
-    arpOn.onClick       = [this] { bridge.settings.arp = arpOn.getToggleState(); save(); };
-    arpPattern.onChange = [this] { bridge.settings.arpPattern = arpPattern.getSelectedId() - 1; save(); };
-    arpRate.onChange    = [this] { bridge.settings.arpRate = arpRate.getSelectedId() - 1; save(); };
-    arpOct.onChange     = [this] { bridge.settings.arpOctaves = arpOct.getSelectedId(); save(); };
-    arpGate.onValueChange = [this] { bridge.settings.arpGate = int (arpGate.getValue()); save(); };
-    arpBpm.onValueChange  = [this] { bridge.settings.arpBpm = int (arpBpm.getValue()); save(); };
-    arpLatch.onClick    = [this] { bridge.settings.arpLatch = arpLatch.getToggleState(); save(); };
-    aftertouch.onClick = [this] { bridge.settings.aftertouch = aftertouch.getToggleState(); save(); };
-    flipped.onClick    = [this] { bridge.settings.flippedPads = flipped.getToggleState(); save(); };
-
-    setSize (1180, 720);
+    showTuning (false);
+    showState();
+    showStatus();
+    shown = stateNow();
+    setSize (820, 600);
     startTimerHz (30);
 }
 
@@ -248,162 +223,209 @@ void MainComponent::addRow (juce::Label& label, juce::Component& c, const juce::
 {
     label.setText (text, juce::dontSendNotification);
     label.setColour (juce::Label::textColourId, Col::dim);
+    label.setBorderSize ({ 0, 0, 0, 0 });
     addAndMakeVisible (label);
     addAndMakeVisible (c);
 }
 
-void MainComponent::fillBaseNotes()
+void MainComponent::addSlider (juce::Slider& s, double lo, double hi, double step, const juce::String& suffix, std::atomic<int>& target)
 {
-    base.clear (juce::dontSendNotification);
-    for (int n = 0; n <= 127 - 15; ++n)
-        base.addItem (Bridge::noteName (n) + "  (" + juce::String (n) + ")", n + 1);
+    s.setSliderStyle (juce::Slider::LinearHorizontal);
+    s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
+    s.setRange (lo, hi, step);
+    s.setTextValueSuffix (suffix);
+    s.onValueChange = [&s, &target] { target = juce::roundToInt (s.getValue()); };
+}
+
+// Arpeggiatore e manopola lasciano il posto alle tarature, e viceversa
+void MainComponent::showTuning (bool show)
+{
+    tuningShown = show;
+    tuning.setButtonText (show ? "Fatto" : "Regolazioni");
+    for (juce::Component* c : { (juce::Component*) &thresholdL, (juce::Component*) &crosstalkL, (juce::Component*) &curveL,
+                                (juce::Component*) &ledLevelL, (juce::Component*) &arpOctL, (juce::Component*) &arpGateL,
+                                (juce::Component*) &arpBpmL, (juce::Component*) &threshold, (juce::Component*) &crosstalk,
+                                (juce::Component*) &curve, (juce::Component*) &ledLevel, (juce::Component*) &arpOct,
+                                (juce::Component*) &arpGate, (juce::Component*) &arpBpm, (juce::Component*) &flipped })
+        c->setVisible (show);
+    for (juce::Component* c : { (juce::Component*) &arpTitle, (juce::Component*) &arpOn, (juce::Component*) &arpLatch,
+                                (juce::Component*) &arpPatternL, (juce::Component*) &arpRateL, (juce::Component*) &arpPattern,
+                                (juce::Component*) &arpRate, (juce::Component*) &knobTitle, (juce::Component*) &knob })
+        c->setVisible (! show);
+    repaint();
 }
 
 void MainComponent::load()
 {
     auto& s = bridge.settings;
-    s.mode        = juce::jlimit (0, Bridge::kNumModes - 1, props.getIntValue ("mode", s.mode));
-    s.drumBase    = props.getIntValue ("drumBase", s.drumBase);
-    s.keyBase     = props.getIntValue ("keyBase", s.keyBase);
-    s.scale       = juce::jlimit (0, scales::kNumScales - 1, props.getIntValue ("scale", s.scale));
-    s.root        = juce::jlimit (0, 11, props.getIntValue ("root", s.root));
-    s.padChannel  = props.getIntValue ("padChannel", s.padChannel);
-    s.ctrlChannel = props.getIntValue ("ctrlChannel", s.ctrlChannel);
-    s.curve       = props.getIntValue ("curve", s.curve);
-    s.threshold   = props.getIntValue ("threshold", s.threshold);
+    if (props.getIntValue ("version", 1) < kSettingsVersion)
+    {
+        // Dalla 0.1: tastiera (1) e accordi (2) diventano melodia e accordi. Tonalità, scala, canali e
+        // settime non ci sono più: si parte dall'atmosfera "Cupo". Le tarature restano quelle di prima.
+        const int old = props.getIntValue ("mode", 0);
+        s.mode = old == 1 ? int (mikro::Mode::Melody) : old == 2 ? int (mikro::Mode::Chords) : 0;
+    }
+    else
+    {
+        s.mode = juce::jlimit (0, mikro::kNumModes - 1, props.getIntValue ("mode", s.mode));
+        for (int m = 0; m < mikro::kNumModes; ++m)
+        {
+            s.base[m] = juce::jlimit (0, 112, props.getIntValue ("base" + juce::String (m), s.base[m]));
+            s.arp[m] = props.getBoolValue ("arp" + juce::String (m), s.arp[m]);
+        }
+        s.knobFx = juce::jlimit (0, mikro::kNumKnobFx - 1, props.getIntValue ("knobFx", s.knobFx));
+    }
+    s.mood        = juce::jlimit (0, mikro::kNumMoods - 1, props.getIntValue ("mood", s.mood));
+    s.transpose   = juce::jlimit (-6, 6, props.getIntValue ("transpose", s.transpose));
+    s.curve       = juce::jlimit (0, 3, props.getIntValue ("curve", s.curve));
+    s.threshold   = juce::jlimit (60, 1200, props.getIntValue ("threshold", s.threshold));
     s.crosstalk   = juce::jlimit (0, 80, props.getIntValue ("crosstalk", s.crosstalk));
     s.ledLevel    = juce::jlimit (5, 100, props.getIntValue ("ledLevel", s.ledLevel));
-    s.harmony     = props.getBoolValue ("harmony", s.harmony);
-    s.knobFx      = juce::jlimit (0, mikro::kNumKnobFx - 1, props.getIntValue ("knobFx", s.knobFx));
-    s.arp         = props.getBoolValue ("arp", s.arp);
     s.arpPattern  = juce::jlimit (0, mikro::kNumArpPatterns - 1, props.getIntValue ("arpPattern", s.arpPattern));
     s.arpRate     = juce::jlimit (0, mikro::kNumArpRates - 1, props.getIntValue ("arpRate", s.arpRate));
     s.arpOctaves  = juce::jlimit (1, 3, props.getIntValue ("arpOctaves", s.arpOctaves));
     s.arpGate     = juce::jlimit (5, 98, props.getIntValue ("arpGate", s.arpGate));
     s.arpBpm      = juce::jlimit (40, 240, props.getIntValue ("arpBpm", s.arpBpm));
     s.arpLatch    = props.getBoolValue ("arpLatch", s.arpLatch);
-    s.aftertouch  = props.getBoolValue ("aftertouch", s.aftertouch);
     s.flippedPads = props.getBoolValue ("flippedPads", s.flippedPads);
-
-    fillBaseNotes();
-    mode.setSelectedId (s.mode + 1, juce::dontSendNotification);
-    root.setSelectedId (s.root + 1, juce::dontSendNotification);
-    scale.setSelectedId (s.scale + 1, juce::dontSendNotification);
-    padCh.setSelectedId (s.padChannel, juce::dontSendNotification);
-    ctrlCh.setSelectedId (s.ctrlChannel, juce::dontSendNotification);
-    curve.setSelectedId (s.curve + 1, juce::dontSendNotification);
-    threshold.setValue (s.threshold, juce::dontSendNotification);
-    crosstalk.setValue (s.crosstalk, juce::dontSendNotification);
-    ledLevel.setValue (s.ledLevel, juce::dontSendNotification);
-    harmony.setToggleState (s.harmony, juce::dontSendNotification);
-    knob.setSelectedId (s.knobFx + 1, juce::dontSendNotification);
-    arpOn.setToggleState (s.arp, juce::dontSendNotification);
-    arpPattern.setSelectedId (s.arpPattern + 1, juce::dontSendNotification);
-    arpRate.setSelectedId (s.arpRate + 1, juce::dontSendNotification);
-    arpOct.setSelectedId (s.arpOctaves, juce::dontSendNotification);
-    arpGate.setValue (s.arpGate, juce::dontSendNotification);
-    arpBpm.setValue (s.arpBpm, juce::dontSendNotification);
-    arpLatch.setToggleState (s.arpLatch, juce::dontSendNotification);
-    aftertouch.setToggleState (s.aftertouch, juce::dontSendNotification);
-    flipped.setToggleState (s.flippedPads, juce::dontSendNotification);
 }
 
 void MainComponent::save()
 {
     auto& s = bridge.settings;
+    props.setValue ("version", kSettingsVersion);
     props.setValue ("mode", s.mode.load());
-    props.setValue ("drumBase", s.drumBase.load());
-    props.setValue ("keyBase", s.keyBase.load());
-    props.setValue ("scale", s.scale.load());
-    props.setValue ("root", s.root.load());
-    props.setValue ("padChannel", s.padChannel.load());
-    props.setValue ("ctrlChannel", s.ctrlChannel.load());
+    for (int m = 0; m < mikro::kNumModes; ++m)
+    {
+        props.setValue ("base" + juce::String (m), s.base[m].load());
+        props.setValue ("arp" + juce::String (m), s.arp[m].load());
+    }
+    props.setValue ("mood", s.mood.load());
+    props.setValue ("transpose", s.transpose.load());
     props.setValue ("curve", s.curve.load());
     props.setValue ("threshold", s.threshold.load());
     props.setValue ("crosstalk", s.crosstalk.load());
     props.setValue ("ledLevel", s.ledLevel.load());
-    props.setValue ("harmony", s.harmony.load());
     props.setValue ("knobFx", s.knobFx.load());
-    props.setValue ("arp", s.arp.load());
     props.setValue ("arpPattern", s.arpPattern.load());
     props.setValue ("arpRate", s.arpRate.load());
     props.setValue ("arpOctaves", s.arpOctaves.load());
     props.setValue ("arpGate", s.arpGate.load());
     props.setValue ("arpBpm", s.arpBpm.load());
     props.setValue ("arpLatch", s.arpLatch.load());
-    props.setValue ("aftertouch", s.aftertouch.load());
     props.setValue ("flippedPads", s.flippedPads.load());
     props.saveIfNeeded();
 }
 
+juce::Array<int> MainComponent::stateNow() const
+{
+    const auto& s = bridge.settings;
+    juce::Array<int> a { s.mode, s.mood, s.transpose, s.curve, s.threshold, s.crosstalk, s.ledLevel, s.knobFx,
+                         s.arpPattern, s.arpRate, s.arpOctaves, s.arpGate, s.arpBpm, int (s.arpLatch.load()),
+                         int (s.flippedPads.load()), bridge.mirror.knobValue };
+    for (int m = 0; m < mikro::kNumModes; ++m)
+        a.addArray ({ s.base[m].load(), int (s.arp[m].load()) });
+    return a;
+}
+
+void MainComponent::showState()
+{
+    const auto& s = bridge.settings;
+    const int mode = bridge.mode();
+    const auto colour = Col::mode[mode];
+    const bool drums = mode == int (mikro::Mode::Drums);
+    constexpr auto quiet = juce::dontSendNotification;
+
+    for (int i = 0; i < modes.size(); ++i)
+    {
+        modes[i]->setColour (juce::TextButton::buttonOnColourId, Col::mode[i]);
+        modes[i]->setToggleState (i == mode, quiet);
+    }
+    for (int i = 0; i < moods.size(); ++i)
+    {
+        moods[i]->setColour (juce::TextButton::buttonOnColourId, colour);
+        moods[i]->setToggleState (i == s.mood.load() && ! drums, quiet);
+        moods[i]->setEnabled (! drums);   // la batteria non ha note da intonare
+    }
+    arpOn.setButtonText (drums ? "Ripete il pad che tieni premuto" : "Suona una alla volta le note che tieni");
+    arpOn.setToggleState (bridge.arpOn(), quiet);
+    arpLatch.setToggleState (s.arpLatch.load(), quiet);
+    arpLatch.setEnabled (! drums);
+    arpPattern.setSelectedId (s.arpPattern + 1, quiet);
+    arpRate.setSelectedId (s.arpRate + 1, quiet);
+    knob.setSelectedId (s.knobFx + 1, quiet);
+
+    curve.setSelectedId (s.curve + 1, quiet);
+    threshold.setValue (s.threshold, quiet);
+    crosstalk.setValue (s.crosstalk, quiet);
+    ledLevel.setValue (s.ledLevel, quiet);
+    arpOct.setValue (s.arpOctaves, quiet);
+    arpGate.setValue (s.arpGate, quiet);
+    arpBpm.setValue (s.arpBpm, quiet);
+    flipped.setToggleState (s.flippedPads.load(), quiet);
+
+    static const char* hints[mikro::kNumModes] {
+        "Un suono per ogni pad.",
+        "Il basso: ogni pad sta bene con melodia e accordi.",
+        "Ogni pad sta bene con gli altri: premili come vuoi.",
+        "Ogni fila e' un giro pronto: suonala da sinistra a destra."
+    };
+    hint.setText (juce::String (hints[mode]) + (drums ? "\nSTEP < > altri 16 suoni.  ERASE annulla." : "\nSTEP < > cambia ottava.  ERASE annulla."), quiet);
+    repaint();
+}
+
+void MainComponent::showStatus()
+{
+    auto set = [] (juce::Label& l, const juce::String& t, juce::Colour c)
+    {
+        l.setText (t, juce::dontSendNotification);
+        l.setColour (juce::Label::textColourId, c);
+    };
+    switch (Bridge::Status (bridge.mirror.status.load()))
+    {
+        case Bridge::Status::Connected: set (usbStatus, "Mikro MK2 collegata", Col::ok); break;
+        case Bridge::Status::Busy:      set (usbStatus, "Mikro occupata: chiudi Maschine", Col::warn); break;
+        case Bridge::Status::Searching: set (usbStatus, "Collega la Mikro MK2 via USB", Col::warn); break;
+    }
+
+   #if JUCE_WINDOWS
+    const juce::String out (Bridge::kPortName), in (Bridge::kReturnPortName);
+    if (! bridge.hasOutput())
+        set (midiStatus, "Non suona: in loopMIDI manca la porta \"" + out + "\"", Col::warn);
+    else if (! bridge.hasInput())
+        set (midiStatus, "Suona, ma senza luci e tempo: manca la porta \"" + in + "\"", Col::warn);
+    else
+        set (midiStatus, "Porte loopMIDI pronte", Col::ok);
+   #else
+    if (bridge.hasOutput())
+        set (midiStatus, juce::String ("Porta MIDI \"") + Bridge::kPortName + "\" pronta", Col::ok);
+    else
+        set (midiStatus, "Porta MIDI non disponibile su questo sistema", Col::warn);
+   #endif
+}
+
 void MainComponent::timerCallback()
 {
-    // La Mikro cambia modo e nota base da sé (PAD MODE, SHIFT + pad): la UI insegue
-    const int m = bridge.settings.mode.load();
-    const int b = bridge.usesKeyBase() ? bridge.settings.keyBase.load() : bridge.settings.drumBase.load();
-    if (m != shownMode || (base.getSelectedId() != b + 1 && ! base.isPopupActive()))
+    if (++ticks % 60 == 0)   // ogni 2 s: loopMIDI può partire dopo di noi
+        bridge.refreshPorts();
+    if (ticks % 10 == 0)
+        showStatus();
+
+    // Anche la Mikro cambia modo, atmosfera, manopola...: la finestra insegue e salva
+    if (const auto now = stateNow(); now != shown)
     {
-        if (m != shownMode)
-            save();
-        shownMode = m;
-        mode.setSelectedId (m + 1, juce::dontSendNotification);
-        base.setSelectedId (b + 1, juce::dontSendNotification);
+        shown = now;
+        showState();
+        saveAt = ticks + 30;
     }
-    // GROUP / SHIFT + GROUP / manopola sulla Mikro: la finestra insegue
-    if (const int k = bridge.settings.knobFx.load(); k != shownKnob && ! knob.isPopupActive())
+    if (saveAt > 0 && ticks >= saveAt)
     {
-        if (shownKnob >= 0) save();
-        shownKnob = k;
-        knob.setSelectedId (k + 1, juce::dontSendNotification);
-    }
-    if (const bool a = bridge.settings.arp.load(); a != shownArp)
-    {
-        shownArp = a;
-        arpOn.setToggleState (a, juce::dontSendNotification);
+        saveAt = 0;
         save();
     }
-    if (const int r = bridge.settings.arpRate.load(); r != shownArpRate && ! arpRate.isPopupActive())
-    {
-        if (shownArpRate >= 0) save();
-        shownArpRate = r;
-        arpRate.setSelectedId (r + 1, juce::dontSendNotification);
-    }
-    if (const bool h = bridge.settings.harmony.load(); h != shownHarmony)
-    {
-        shownHarmony = h;
-        harmony.setToggleState (h, juce::dontSendNotification);
-        save();
-    }
-    if (const int r = bridge.settings.root.load(); r != shownRoot && ! root.isPopupActive())
-    {
-        if (shownRoot >= 0)
-            save();
-        shownRoot = r;
-        root.setSelectedId (r + 1, juce::dontSendNotification);
-    }
 
-    if (! bridge.hasVirtualPorts())
-    {
-        status.setText ("Porta MIDI virtuale non disponibile su questo sistema", juce::dontSendNotification);
-        status.setColour (juce::Label::textColourId, Col::warn);
-    }
-    else switch (Bridge::Status (bridge.mirror.status.load()))
-    {
-        case Bridge::Status::Connected:
-            status.setText ("Mikro MK2 collegata", juce::dontSendNotification);
-            status.setColour (juce::Label::textColourId, Col::ok);
-            break;
-        case Bridge::Status::Busy:
-            status.setText ("Mikro trovata ma occupata: chiudi NIHardwareAgent / Maschine", juce::dontSendNotification);
-            status.setColour (juce::Label::textColourId, Col::warn);
-            break;
-        case Bridge::Status::Searching:
-            status.setText ("In attesa della Mikro MK2 (collegala via USB)", juce::dontSendNotification);
-            status.setColour (juce::Label::textColourId, Col::dim);
-            break;
-    }
-
-    grid->repaint();
+    if (grid->update())
+        grid->repaint();
     if (display->update())
         display->repaint();
 }
@@ -411,53 +433,84 @@ void MainComponent::timerCallback()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (Col::bg);
+    if (tuningShown)
+        return;
+
+    // Valore dell'effetto della manopola
+    const auto bar = knobBar.toFloat();
+    const int fx = bridge.settings.knobFx.load();
+    const int cc = mikro::kKnobFx[fx].cc;
+    if (cc == mikro::kKnobFxDaw)
+        return;
+    const float range = cc == mikro::kKnobFxArpRate ? float (mikro::kNumArpRates - 1) : 127.0f;
+    g.setColour (Col::pad);
+    g.fillRoundedRectangle (bar, 3.0f);
+    g.setColour (Col::mode[bridge.mode()]);
+    g.fillRoundedRectangle (bar.withWidth (juce::jmax (6.0f, bar.getWidth() * float (bridge.mirror.knobValue.load()) / range)), 3.0f);
 }
 
 void MainComponent::resized()
 {
     auto area = getLocalBounds().reduced (kMargin);
-    status.setBounds (area.removeFromTop (kRowH));
+    auto top = area.removeFromTop (kRowH);
+    usbStatus.setBounds (top.removeFromLeft (kLeftW + kMargin - 5));
+    midiStatus.setBounds (top);
     area.removeFromTop (kGap);
 
-    legend.setBounds (area.removeFromBottom (80));
-    area.removeFromBottom (kGap);
+    // Sinistra: specchio del display (2:1, come il 128x64) sopra la griglia dei pad
+    auto left = area.removeFromLeft (kLeftW);
+    display->setBounds (left.removeFromTop (kLeftW / 2));
+    left.removeFromTop (kGap);
+    grid->setBounds (left.removeFromTop (kLeftW));
+    area.removeFromLeft (kMargin);
 
-    // Colonna sinistra: specchio del display (2:1, come il 128x64) sopra la griglia dei pad
-    const int side = juce::jmin (380, area.getWidth() / 3);
-    auto left = area.removeFromLeft (side);
-    display->setBounds (left.removeFromTop (side / 2));
-    left.removeFromTop (kGap * 2);
-    const int gridSide = juce::jmin (side, left.getHeight());
-    grid->setBounds (left.removeFromTop (gridSide).withSizeKeepingCentre (gridSide, gridSide));
-    area.removeFromLeft (kMargin + kGap);
-
-    // Colonna di destra: manopola e arpeggiatore
-    auto right = area.removeFromRight ((area.getWidth() - kMargin) / 2);
-    area.removeFromRight (kMargin);
+    auto row = [&area] (int h = kRowH) { auto r = area.removeFromTop (h); area.removeFromTop (kGap); return r; };
+    auto buttons = [&row] (juce::OwnedArray<juce::TextButton>& list, int first, int count, int h)
     {
-        auto rrow = [&right] { auto r = right.removeFromTop (kRowH); right.removeFromTop (kGap); return r; };
-        auto labelled = [&rrow] (juce::Label& l, juce::Component& c) { auto r = rrow(); l.setBounds (r.removeFromLeft (kLabelW)); c.setBounds (r); };
-        labelled (knobL, knob);
-        rrow();
-        arpOn.setBounds (rrow());
-        labelled (arpPatternL, arpPattern);
-        labelled (arpRateL, arpRate);
-        labelled (arpOctL, arpOct);
-        labelled (arpGateL, arpGate);
-        labelled (arpBpmL, arpBpm);
-        arpLatch.setBounds (rrow());
-    }
+        auto r = row (h);
+        const int w = (r.getWidth() - kGap * (count - 1)) / count;
+        for (int i = 0; i < count; ++i)
+        {
+            list[first + i]->setBounds (r.removeFromLeft (w));
+            r.removeFromLeft (kGap);
+        }
+    };
+    modeTitle.setBounds (area.removeFromTop (kTitleH));
+    buttons (modes, 0, 4, 40);
+    hint.setBounds (row (36));
+    moodTitle.setBounds (area.removeFromTop (kTitleH));
+    buttons (moods, 0, 3, 32);
+    buttons (moods, 3, 3, 32);
+    area.removeFromTop (kSection - kGap);
 
-    auto row = [&area] { auto r = area.removeFromTop (kRowH); area.removeFromTop (kGap); return r; };
-    juce::Label* labels[] { &modeL, &baseL, &rootL, &scaleL, &padChL, &ctrlChL, &curveL, &threshL, &crosstalkL, &ledLevelL };
-    juce::Component* comps[] { &mode, &base, &root, &scale, &padCh, &ctrlCh, &curve, &threshold, &crosstalk, &ledLevel };
-    for (size_t i = 0; i < std::size (labels); ++i)
+    tuning.setBounds (area.removeFromBottom (kRowH).removeFromRight (120));
+
+    auto labelled = [] (juce::Rectangle<int> r, juce::Label& l, juce::Component& c)
     {
-        auto r = row();
-        labels[i]->setBounds (r.removeFromLeft (kLabelW));
-        comps[i]->setBounds (r);
-    }
-    harmony.setBounds (row());
-    aftertouch.setBounds (row());
-    flipped.setBounds (row());
+        l.setBounds (r.removeFromLeft (kLabelW));
+        c.setBounds (r);
+    };
+    const auto lower = area;
+    arpTitle.setBounds (area.removeFromTop (kTitleH));
+    arpOn.setBounds (row());
+    labelled (row(), arpPatternL, arpPattern);
+    labelled (row(), arpRateL, arpRate);
+    arpLatch.setBounds (row());
+    area.removeFromTop (kSection - kGap);
+    knobTitle.setBounds (area.removeFromTop (kTitleH));
+    auto k = row();
+    knob.setBounds (k.removeFromLeft (k.getWidth() * 3 / 5));
+    k.removeFromLeft (kGap * 2);
+    knobBar = k.withSizeKeepingCentre (k.getWidth(), 10);
+
+    area = lower;
+    auto tight = [&area] { auto r = area.removeFromTop (24); area.removeFromTop (4); return r; };
+    labelled (tight(), thresholdL, threshold);
+    labelled (tight(), crosstalkL, crosstalk);
+    labelled (tight(), curveL, curve);
+    labelled (tight(), ledLevelL, ledLevel);
+    labelled (tight(), arpOctL, arpOct);
+    labelled (tight(), arpGateL, arpGate);
+    labelled (tight(), arpBpmL, arpBpm);
+    flipped.setBounds (tight());
 }

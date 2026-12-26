@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace mikro
@@ -23,20 +24,57 @@ struct KnobFx
 inline constexpr int kKnobFxPitchBend = -2, kKnobFxArpRate = -3, kKnobFxDaw = -1;
 inline constexpr int kNumKnobFx = 13;
 inline constexpr KnobFx kKnobFx[kNumKnobFx] {
-    { "FL (scorri / ribbon RSU-10)", "FL",       kKnobFxDaw,       64 },
-    { "Filtro (CC 74)",              "FILTRO",   74,               127 },
-    { "Risonanza (CC 71)",           "RISON.",   71,               0 },
-    { "Modulazione (CC 1)",          "MOD",      1,                0 },
-    { "Volume (CC 7)",               "VOLUME",   7,                100 },
-    { "Pan (CC 10)",                 "PAN",      10,               64 },
-    { "Espressione (CC 11)",         "ESPRESS.", 11,               127 },
-    { "Riverbero (CC 91)",           "RIVERB.",  91,               0 },
-    { "Delay / chorus (CC 93)",      "DELAY",    93,               0 },
-    { "Attacco (CC 73)",             "ATTACCO",  73,               64 },
-    { "Rilascio (CC 72)",            "RILASCIO", 72,               64 },
+    { "Scorri in FL (ribbon RSU-10)", "FL",       kKnobFxDaw,       64 },
+    { "Filtro",                        "FILTRO",   74,               127 },
+    { "Risonanza",                     "RISON.",   71,               0 },
+    { "Modulazione",                   "MOD",      1,                0 },
+    { "Volume",                        "VOLUME",   7,                100 },
+    { "Pan",                           "PAN",      10,               64 },
+    { "Espressione",                   "ESPRESS.", 11,               127 },
+    { "Riverbero",                     "RIVERB.",  91,               0 },
+    { "Delay / chorus",                "DELAY",    93,               0 },
+    { "Attacco",                       "ATTACCO",  73,               64 },
+    { "Rilascio",                      "RILASCIO", 72,               64 },
     { "Pitch bend",                  "PITCH",    kKnobFxPitchBend, 64 },
     { "Velocita' arpeggiatore",      "ARP VEL",  kKnobFxArpRate,   3 },
 };
+
+// Il messaggio MIDI di ogni effetto (senza canale). status 0 = niente da mandare allo strumento
+struct KnobMessage { uint8_t status, data1, data2; };
+
+inline KnobMessage knobMessage (int fx, int value) noexcept
+{
+    const auto& k = kKnobFx[std::clamp (fx, 0, kNumKnobFx - 1)];
+    const int v = std::clamp (value, 0, 127);
+    if (k.cc == kKnobFxPitchBend)
+    {
+        const int bend = v <= 64 ? v * 8192 / 64 : 8192 + (v - 64) * 8191 / 63;   // 64 = centro esatto
+        return { 0xE0, uint8_t (bend & 0x7F), uint8_t (bend >> 7) };
+    }
+    if (k.cc >= 0)
+        return { 0xB0, uint8_t (k.cc), uint8_t (v) };
+    return { 0, 0, 0 };
+}
+
+// Nuovo valore dopo uno scatto. Pan e pitch si fermano al centro quando ci passano sopra.
+inline int turnedKnob (int fx, int value, int delta) noexcept
+{
+    const auto& k = kKnobFx[std::clamp (fx, 0, kNumKnobFx - 1)];
+    const int next = std::clamp (value + delta, 0, 127);
+    const bool centred = k.cc == 10 || k.cc == kKnobFxPitchBend;
+    if (centred && ((value < 64 && next > 64) || (value > 64 && next < 64)))
+        return 64;
+    return next;
+}
+
+// Effetto prima/dopo: la velocità dell'arpeggiatore si salta se l'arpeggiatore è spento (non farebbe niente)
+inline int nextKnobFx (int fx, int direction, bool arpOn) noexcept
+{
+    do
+        fx = (fx + direction + kNumKnobFx) % kNumKnobFx;
+    while (kKnobFx[fx].cc == kKnobFxArpRate && ! arpOn);
+    return fx;
+}
 
 // ---------------------------------------------------------------- arpeggiatore
 
@@ -56,6 +94,7 @@ struct ArpSettings
     float gate = 0.6f;     // durata della nota, frazione del passo
     bool latch = false;    // le note restano finché non se ne suona una nuova da zero
     double bpm = 120.0;
+    double beatMs = -1.0;  // istante di un movimento del DAW (clock MIDI): i passi si allineano. < 0 = libero
 };
 
 struct ArpEvent
@@ -120,6 +159,8 @@ public:
             out[size_t (n++)] = { ArpEvent::NoteOff, uint8_t (sounding), 0 };
             sounding = -1;
         }
+        if (! s.latch && heldCount == 0)   // latch spento mentre girava da solo: si ferma
+            count = 0;
         if (count == 0)
         {
             running = false;
@@ -150,6 +191,8 @@ public:
         nextStep += stepMs;
         if (nextStep < nowMs)   // ritardo (pausa del thread): riparte dal presente
             nextStep = nowMs + stepMs;
+        if (s.beatMs >= 0.0)    // al passo più vicino della griglia del DAW: non scivola mai fuori tempo
+            nextStep = s.beatMs + std::round ((nextStep - s.beatMs) / stepMs) * stepMs;
         return n;
     }
 

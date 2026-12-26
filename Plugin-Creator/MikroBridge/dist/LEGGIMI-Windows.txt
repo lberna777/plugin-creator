@@ -1,0 +1,54 @@
+MIKRO BRIDGE per Windows — la Maschine Mikro MK2 in FL Studio, senza Maschine
+===============================================================================
+
+PRIMA VOLTA
+-----------
+1. loopMIDI (https://www.tobias-erichsen.de/software/loopmidi.html): crea due
+   porte, con questi nomi esatti. Scrivi il nome in basso e premi "+".
+     Mikro MK2 Bridge
+     Mikro MK2 Bridge Luci
+   La prima porta le note a FL, la seconda riporta luci e tempo alla Mikro.
+   Servono entrambe: una sola rimanderebbe indietro tutto quello che riceve.
+2. Doppio clic su "Installa Mikro Bridge.cmd". Copia l'app, la mette nel menu
+   Start e installa lo script di FL Studio.
+   Se Windows avvisa: "Ulteriori informazioni" > "Esegui comunque".
+3. In FL Studio: Options > MIDI settings.
+     Input:  "Mikro MK2 Bridge", Enable acceso, Controller type "Mikro Bridge",
+             Port 2 (o un altro numero libero).
+     Output: "Mikro MK2 Bridge Luci", con LO STESSO numero di Port.
+     L'Input "Mikro MK2 Bridge Luci" va lasciato spento.
+4. Collega la Mikro a una porta USB del PC. Le due scritte in alto nella
+   finestra devono diventare verdi. Se una è gialla, dice cosa manca.
+
+Nel progetto di FL servono canali con questi nomi: Batteria, 808, Melodia,
+Accordi. PAD MODE seleziona da solo quello giusto.
+
+
+SUONARE
+-------
+PAD MODE ........ Batteria > 808 > Melodia > Accordi (con SHIFT: indietro)
+NAV < > ......... atmosfera: Cupo, Cattivo, Triste, Notturno, Sognante, Allegro
+                  808, melodia e accordi la seguono insieme
+STEP < > ........ ottava sotto / sopra (in Batteria: altri 16 suoni)
+Accordi ......... ogni fila di pad è un giro pronto, da sinistra a destra
+NOTE REPEAT ..... arpeggiatore: tieni i pad e le note partono una alla volta.
+                  In Batteria e 808 ripete il pad che tieni premuto
+GROUP ........... effetto della manopola (con SHIFT: quello prima)
+manopola ........ gira l'effetto; SHIFT + gira = piano; premuta = come all'inizio
+PLAY  REC  RESTART (stop)  GRID (metronomo)  ERASE (annulla)
+SHIFT + pad 1 / 2 ....... annulla / ripeti
+SHIFT + pad 13 / 14 ..... tutta l'atmosfera un semitono sotto / sopra
+SHIFT + pad 15 / 16 ..... ottava, come STEP
+
+L'arpeggiatore prende il tempo da FL. Per averlo anche agganciato al battere:
+MIDI settings, Output "Mikro MK2 Bridge Luci", accendi "Send master sync".
+
+
+SE QUALCOSA NON VA
+------------------
+- "Mikro occupata": chiudi Maschine e, in Gestione attività, NIHardwareAgent.
+- Un effetto della manopola non si sente: lo strumento non ha quel comando.
+  In FL: tasto destro sul parametro > "Link to controller", gira la manopola.
+  Se lo script lo prende già lui, scegli un altro effetto della manopola.
+- Un pad parte da solo o doppio: Regolazioni > Anti-fantasma e Soglia colpo.
+- La Mikro si spegne e riparte: Regolazioni > Luci più basse, o un'altra porta USB.

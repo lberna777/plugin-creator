@@ -17,10 +17,13 @@ jobs:
         run: cmake -S Plugin-Creator/MikroBridge -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Compila app e test
-        run: cmake --build build --config Release --target MikroBridge MikroCoreTests -j 4
+        run: cmake --build build --config Release --target MikroBridge MikroCoreTests MikroBridgeTests -j 4
 
       - name: Test del protocollo (pad, pulsanti, LED, display)
-        run: ./build/MikroCoreTests
+        run: |
+          ./build/MikroCoreTests
+          ./build/MikroBridgeTests_artefacts/Release/MikroBridgeTests
+          python3 Plugin-Creator/MikroBridge/tests/test_fl_script.py
 
       - name: Controlla universal e firma ad-hoc
         run: |
