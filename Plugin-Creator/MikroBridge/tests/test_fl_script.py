@@ -108,6 +108,31 @@ class ScriptTest(unittest.TestCase):
             self.assertTrue(message(0xB0, 15, 117, mode).handled)
             self.assertEqual(state["selected"], channel)
 
+    def test_renamed_channel_is_found_by_mixer_track(self):
+        """Cambiando strumento FL rinomina il canale, non la traccia del mixer."""
+        saved = [c.name for c in RACK]
+        try:
+            RACK[1].name, RACK[3].name, RACK[4].name = "Surge XT #2", "Surge XT", "FLEX"
+            RACK[5].name = "808 Kick"          # nome simile, ma è un altro suono
+            for mode, channel in enumerate((0, 4, 1, 3)):
+                message(0xB0, 15, 117, mode)
+                self.assertEqual(state["selected"], channel)
+            RACK[2].name = "Melodia"           # il nome del canale vince sulla traccia
+            message(0xB0, 15, 117, 2)
+            self.assertEqual(state["selected"], 2)
+        finally:
+            for c, name in zip(RACK, saved):
+                c.name = name
+
+    def test_missing_channel_is_said(self):
+        TRACKS[2], name, RACK[1].name = "Altro", RACK[1].name, "Surge XT"
+        try:
+            message(0xB0, 15, 117, 2)
+        finally:
+            TRACKS[2], RACK[1].name = "Melodia", name
+        self.assertEqual(state["selected"], 0)
+        self.assertIn("Melodia", CALLS[-1][1])
+
     def test_fpc_notes_follow_the_kit(self):
         played = [message(0x90, 0, 36 + pad, 100).data1 for pad in range(16)]
         self.assertEqual(played, [36, 37, 38, 40, 42, 43, 44, 45, 46, 47, 48, 49, 51, 53, 54, 55])
@@ -218,7 +243,7 @@ class ScriptTest(unittest.TestCase):
         for cc in (20, 21, 22, 23, 24):      # una pressione = un comando solo, il rilascio non fa niente
             message(0xB0, 15, cc, 127)
             self.assertTrue(message(0xB0, 15, cc, 0).handled)
-        self.assertEqual(CALLS, [("start",), ("record",), ("stop",), ("undo",), ("transport", 110, 1)])
+        self.assertEqual([c for c in CALLS if c[0] != "hint"], [("start",), ("record",), ("stop",), ("undo",), ("transport", 110, 1)])
         self.assertTrue(message(0xB0, 14, 98, 0).handled)          # prova della porta: si ferma qui
         self.assertFalse(message(0xB0, 15, 36, 127).handled)       # F1: libero
 

@@ -4,7 +4,8 @@
 # Lavora solo quando succede qualcosa: niente OnIdle, che FL chiama una cinquantina di volte al secondo.
 #
 # Cosa fa:
-#   PAD MODE       seleziona il canale "Batteria", "808", "Melodia" o "Accordi" (lo cerca per nome)
+#   PAD MODE       seleziona il canale "Batteria", "808", "Melodia" o "Accordi": lo cerca per nome e, se cambiando
+#                  strumento FL lo ha rinominato, dalla traccia del mixer con quel nome
 #   PLAY REC RESTART (stop)   GRID (metronomo)   ERASE e SHIFT + pad 1 (annulla)   SHIFT + pad 2 (ripeti)
 #   manopola       volume, pan, intonazione, parametri dello strumento (filtro: se manca, equalizzatore della traccia); riverbero ed eco = mandate del mixer verso le tracce
 #                  "Riverbero" ed "Eco". Al ponte dice quali effetti ci sono e da che valore partono
@@ -132,18 +133,31 @@ def selectedChannel():
     return channels.selectedChannel() if channels.channelCount() > 0 else -1
 
 
+def findChannel(name):
+    """Il canale di nome name. Cambiando strumento FL rinomina il canale ("Surge XT") ma non la sua traccia del
+    mixer: se il nome non c'è più vale la traccia. Prima i nomi esatti: "808 Kick" non deve passare per 808."""
+    count = channels.channelCount()
+    names = [channels.getChannelName(i).strip().lower() for i in range(count)]
+    tracks = [mixer.getTrackName(channels.getTargetFxTrack(i)).strip().lower() for i in range(count)]
+    for matches in (name.__eq__, lambda n: n.startswith(name)):
+        for labels in (names, tracks):
+            for i, label in enumerate(labels):
+                if matches(label):
+                    return i
+    return -1
+
+
 def selectMode(mode):
     if not 0 <= mode < len(MODE_CHANNELS):
         return
     currentMode[0] = mode
     wanted = MODE_CHANNELS[mode]
-    names = [channels.getChannelName(i).strip().lower() for i in range(channels.channelCount())]
-    match = [i for i, n in enumerate(names) if n == wanted] or [i for i, n in enumerate(names) if n.startswith(wanted)]
-    if match:
-        channels.selectOneChannel(match[0])
+    channel = findChannel(wanted)
+    if channel >= 0:
+        channels.selectOneChannel(channel)
         refreshEffects(True)
     else:
-        ui.setHintMsg("Mikro Bridge: manca un canale di nome " + wanted.capitalize())
+        ui.setHintMsg("Mikro Bridge: manca un canale, o una traccia del mixer, di nome " + wanted.capitalize())
 
 
 def pluginName(channel):
@@ -315,10 +329,17 @@ def onNote(event):
         event.data1 = notes[pad]     # la nota prosegue verso FL, cambiata
 
 
+def record():
+    # Se è acceso FL non lo dice agli script: si ricorda e basta, senza cambiarlo
+    if not transport.isRecording():
+        ui.setHintMsg("Mikro Bridge: se registrando spariscono le note di prima, accendi Recording Blend")
+    transport.record()
+
+
 # Una volta sola, alla pressione. Rec e metronomo sono interruttori: mandare a FL anche il rilascio li può rispegnere
 BUTTONS = {
     CC_PLAY: transport.start,             # play / pausa
-    CC_REC: transport.record,
+    CC_REC: record,
     CC_RESTART: transport.stop,
     CC_GRID: lambda: transport.globalTransport(midi.FPT_Metronome, 1),
     CC_ERASE: general.undoUp,

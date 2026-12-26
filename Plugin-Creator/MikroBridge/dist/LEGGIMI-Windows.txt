@@ -23,7 +23,9 @@ PRIMA VOLTA
    finestra devono diventare verdi. Se una è gialla, dice cosa manca.
 
 Nel progetto di FL servono canali con questi nomi: Batteria, 808, Melodia,
-Accordi. PAD MODE seleziona da solo quello giusto.
+Accordi. PAD MODE seleziona da solo quello giusto. Se cambi strumento e FL
+rinomina il canale va bene lo stesso, purché resti il nome della sua traccia
+nel mixer.
 Per riverbero ed eco sulla manopola servono due tracce del mixer di nome
 "Riverbero" ed "Eco", con solo l'effetto, e ogni canale su una traccia sua.
 
@@ -59,6 +61,10 @@ SE QUALCOSA NON VA
 - "In FL sposta l'Output": il numero di Port è sull'Output "Mikro MK2 Bridge".
   Toglilo da lì e mettilo su "Mikro MK2 Bridge Luci". Finché è sbagliato si
   suona lo stesso, ma senza luci, tempo ed effetti giusti sulla manopola.
+- PAD MODE non cambia strumento: né il canale né la sua traccia del mixer hanno
+  il nome giusto. Rinomina uno dei due.
+- Registrando spariscono le note che c'erano già: accendi "Recording Blend",
+  accanto ai pulsanti di registrazione di FL.
 - "Mikro occupata": chiudi Maschine e, in Gestione attività, NIHardwareAgent.
 - GROUP salta un effetto: lo strumento di quel canale non ce l'ha.
 - Riverbero o eco saltati: manca la traccia "Riverbero" o "Eco" nel mixer, o il

@@ -32,6 +32,7 @@ Options > MIDI settings > Input: "Mikro MK2 Bridge", Controller type
 "Mikro Bridge". Per luci e tempo: Output "Mikro MK2 Bridge" con lo stesso Port.
 Nel progetto servono canali con questi nomi: Batteria, 808, Melodia, Accordi.
 PAD MODE seleziona da solo quello giusto.
+Se FL rinomina il canale va bene lo stesso, purché resti il nome della traccia.
 
 
 LOGIC PRO
