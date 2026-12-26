@@ -30,9 +30,9 @@ Bridge::Bridge (bool isLive) : juce::Thread ("Mikro USB"), live (isLive)
     std::fill (std::begin (sentNote), std::end (sentNote), -1);
     for (auto& c : sentChord)
         std::fill (std::begin (c), std::end (c), -1);
-    for (auto& values : knobValues)
+    for (int m = 0; m < kNumModes; ++m)
         for (int i = 0; i < kNumKnobFx; ++i)
-            values[i] = kKnobFx[i].initial;
+            knobValues[m][i] = knobInitial[m][i] = kKnobFx[i].initial;
     if (! live)
         return;
 
@@ -306,7 +306,7 @@ void Bridge::handleButtons (const ButtonState& now)
             {
                 if (is)
                 {
-                    settings.knobFx = nextKnobFx (settings.knobFx.load(), shift ? -1 : 1, arpOn());
+                    settings.knobFx[mode()] = nextKnobFx (knobFx(), shift ? -1 : 1, arpOn(), mirror.knobAvailable[mode()].load());
                     mirror.knobTouchedMs = juce::Time::getMillisecondCounterHiRes();
                 }
                 continue;
@@ -317,7 +317,7 @@ void Bridge::handleButtons (const ButtonState& now)
                     settings.arp[mode()] = ! arpOn();
                 continue;
             }
-            if (id == EncoderPush && settings.knobFx.load() != 0)   // manopola premuta: valore iniziale
+            if (id == EncoderPush && knobFx() != 0)   // manopola premuta: valore iniziale
             {
                 if (is)
                     resetKnob();
@@ -351,7 +351,7 @@ void Bridge::handleButtons (const ButtonState& now)
 
         if (const int d = encoderDelta (buttons.encoder, now.encoder); d != 0)
         {
-            if (settings.knobFx.load() != 0)
+            if (knobFx() != 0)
                 turnKnob (d, shift);   // SHIFT = regolazione fine
             else
                 send (juce::MidiMessage::controllerEvent (ch, shift ? kShiftEncoderCc : kEncoderCc, juce::jlimit (1, 127, 64 + d)));
@@ -530,7 +530,7 @@ void Bridge::syncState()
     }
     if (modeRequested.exchange (false))
         send (juce::MidiMessage::controllerEvent (kCtrlChannel, kModeCc, m));
-    mirror.knobValue = currentKnobValue (settings.knobFx.load());
+    mirror.knobValue = currentKnobValue (knobFx());
 }
 
 double Bridge::currentBpm (double nowMs) const noexcept
@@ -575,28 +575,28 @@ void Bridge::tickArp (double nowMs)
 
 void Bridge::turnKnob (int delta, bool fine)
 {
-    const int fx = juce::jlimit (0, kNumKnobFx - 1, settings.knobFx.load());
+    const int fx = knobFx();
     if (kKnobFx[fx].cc == kKnobFxArpRate)   // velocità dell'arpeggiatore: uno scatto = una suddivisione
         settings.arpRate = juce::jlimit (0, kNumArpRates - 1, settings.arpRate.load() + (delta > 0 ? 1 : -1));
     else
-        knobValues[mode()][fx] = turnedKnob (fx, knobValues[mode()][fx], delta * (fine ? 1 : 3));
+        knobValues[mode()][fx] = turnedKnob (fx, knobValues[mode()][fx].load(), delta * (fine ? 1 : 3));
     sendKnob (fx);
 }
 
 void Bridge::resetKnob()
 {
-    const int fx = juce::jlimit (0, kNumKnobFx - 1, settings.knobFx.load());
+    const int fx = knobFx();
     if (kKnobFx[fx].cc == kKnobFxArpRate)
         settings.arpRate = kKnobFx[fx].initial;
     else
-        knobValues[mode()][fx] = kKnobFx[fx].initial;
+        knobValues[mode()][fx] = knobInitial[mode()][fx].load();
     sendKnob (fx);
 }
 
 int Bridge::currentKnobValue (int fx) const noexcept
 {
     fx = juce::jlimit (0, kNumKnobFx - 1, fx);
-    return kKnobFx[fx].cc == kKnobFxArpRate ? settings.arpRate.load() : knobValues[mode()][fx];
+    return kKnobFx[fx].cc == kKnobFxArpRate ? settings.arpRate.load() : knobValues[mode()][fx].load();
 }
 
 // Manda allo strumento (canale dei pad) il valore dell'effetto e lo mostra sul display
@@ -776,7 +776,7 @@ DisplayState Bridge::displayState() const noexcept
     s.mood = settings.mood.load();
     s.transpose = settings.transpose.load();
     s.arp = arpOn();
-    s.knobFx = settings.knobFx.load();
+    s.knobFx = knobFx();
     s.knobValue = mirror.knobValue.load();
     s.knobShown = juce::Time::getMillisecondCounterHiRes() - mirror.knobTouchedMs.load() < 1500.0;
     s.lowNote = noteForPad (0);
@@ -827,6 +827,9 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
                 n = 0;
     }
 
+    if (m.getChannel() == kKnobInfoChannel && m.isController())
+        handleKnobInfo (m.getControllerNumber(), m.getControllerValue());
+
     if (m.getChannel() == kCtrlChannel && m.isController())
     {
         const int cc = m.getControllerNumber(), value = m.getControllerValue();
@@ -838,4 +841,32 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
             mirror.scriptBpm = (tempoHigh * 128 + value) / 10.0;
         buttonFeedback[m.getControllerNumber()] = m.getControllerValue() > 0;
     }
+}
+
+// Lo script FL racconta il canale attivo: quali effetti ha e da che valore partono, così il primo scatto
+// della manopola non fa saltare il suono e GROUP passa solo su effetti che si sentono
+void Bridge::handleKnobInfo (int cc, int value)
+{
+    if (cc == kKnobInfoMode)
+        knobInfoMode = juce::jlimit (0, kNumModes - 1, value);
+    const int m = knobInfoMode;   // non mode(): intanto PAD MODE può essere già andato avanti
+    if (cc >= kKnobInfoDone)
+    {
+        if (const int fx = settings.knobFx[m].load(); cc == kKnobInfoDone && fx != 0 && kKnobFx[fx].cc != kKnobFxArpRate && ! ((mirror.knobAvailable[m].load() >> fx) & 1u))
+            settings.knobFx[m] = nextKnobFx (0, 1, false, mirror.knobAvailable[m].load());   // sparito: il primo che c'è
+        return;
+    }
+    const int fx = cc & 31;
+    if (fx >= kNumKnobFx)
+        return;
+    if (cc >= kKnobInfoAvailable)
+    {
+        const auto bit = 1u << fx;
+        const auto old = mirror.knobAvailable[m].load();
+        mirror.knobAvailable[m] = value > 0 ? old | bit : old & ~bit;
+    }
+    else if (cc >= kKnobInfoInitial)
+        knobInitial[m][fx] = value;
+    else
+        knobValues[m][fx] = value;
 }

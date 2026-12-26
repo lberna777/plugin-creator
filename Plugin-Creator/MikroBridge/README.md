@@ -53,7 +53,7 @@ regola udev per i permessi:
 ## Da verificare sull'hardware (non testabile senza la Mikro)
 
 - Windows: scrittura di luci e display, tasti e manopola (la lettura dei pad via HID è stata provata);
-- effetti della manopola sugli strumenti di FL: vanno provati uno per uno, molti dipendono dal plugin;
+- effetti della manopola in FL: i limiti di FLEX sono misurati, filtro dal mixer e mandate vanno provati con la Mikro;
 - ordine dei pad (in Regolazioni c'è "Pad numerati al contrario");
 - soglia e fondo scala della velocity (`PadSettings::fullScale`);
 - luminosità dei LED dei tasti (0xFF) e dei pad (0..127).

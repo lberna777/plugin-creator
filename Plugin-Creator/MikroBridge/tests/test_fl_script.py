@@ -24,15 +24,19 @@ def log(name, result=None):
 
 
 class Channel:
-    def __init__(self, name, plugin, params=()):
-        self.name, self.plugin, self.params = name, plugin, list(params)
+    def __init__(self, name, plugin, track, params=()):
+        self.name, self.plugin, self.track, self.params = name, plugin, track, list(params)
 
 
-RACK = [Channel("Batteria", "FPC"), Channel("Melodia", "FLEX", ["Volume", "Filter cutoff", "Filter resonance", "Reverb on", "Reverb mix"]),
-        Channel("Atmosfera", "FLEX"), Channel("Accordi", "Analog Lab V", [""] * 4240), Channel("808", "FLEX")]
+FLEX = ["Attack", "Release", "Filter cutoff", "Filter resonance", "Reverb mix", "Delay mix"]
+FL_KEYS = ["Decay", "Release", "Treble", "Pan/Tremolo"]
+RACK = [Channel("Batteria", "FPC", 1, ["Pad 1"]), Channel("Melodia", "FLEX", 2, FLEX), Channel("Atmosfera", "FLEX", 0, FLEX),
+        Channel("Accordi", "FL Keys", 4, FL_KEYS), Channel("808", "FLEX", 5, FLEX), Channel("Synth", "Analog Lab V", 6, [""] * 4240)]
+TRACKS = ["Master", "Batteria", "Melodia", "Atmosfera", "Accordi", "808", "Synth", "Riverbero", "ECO 1/8"]
 FPC_A = [49, 55, 51, 53, 48, 47, 45, 43, 40, 38, 46, 44, 37, 36, 42, 54]     # in disordine, come sui pad
 FPC_B = [60, 61, 36]
-state = {"selected": 0, "tempo": 140.0}
+state = {"selected": 0, "tempo": 140000}     # FL 2026 dà i millesimi
+values, routes, eq, pitch = {}, {}, {}, {}
 
 
 def select(i):
@@ -40,16 +44,25 @@ def select(i):
 
 
 module("midi", MIDI_CONTROLCHANGE=0xB0, MIDI_NOTEON=0x90, MIDI_NOTEOFF=0x80, MIDI_PITCHBEND=0xE0, FPT_Play=10, FPT_Stop=11,
-       FPT_Record=12, FPT_Jog=0, FPT_TempoJog=105, FPT_Metronome=110, PL_LoadOk=100, HW_Dirty_LEDs=256, HW_ChannelEvent=65536)
+       FPT_Record=12, FPT_Jog=0, FPT_TempoJog=105, FPT_Metronome=110, PL_LoadOk=100, HW_Dirty_LEDs=256, HW_ChannelEvent=65536, HW_Dirty_FocusedWindow=32)
 module("device", isAssigned=lambda: True, midiOutMsg=log("out"))
 module("general", undoUp=log("undo"), undoDown=log("redo"))
-module("mixer", getCurrentTempo=lambda: state["tempo"])
+module("mixer", getCurrentTempo=lambda: state["tempo"], trackCount=lambda: len(TRACKS), getTrackName=lambda i: TRACKS[i],
+       getRouteSendActive=lambda a, b: (a, b) in routes, getRouteToLevel=lambda a, b: routes[a, b],
+       getEqBandCount=lambda: 3, getEqGain=lambda t, b: eq.get((t, b, "gain"), 0.5),
+       getEqFrequency=lambda t, b: eq.get((t, b, "freq"), 0.85),
+       setEqGain=lambda t, b, v: eq.__setitem__((t, b, "gain"), v), setEqFrequency=lambda t, b, v: eq.__setitem__((t, b, "freq"), v),
+       setRouteTo=lambda a, b, on: routes.setdefault((a, b), 0.8), afterRoutingChanged=log("routing"),
+       setRouteToLevel=lambda a, b, level: routes.__setitem__((a, b), level) if (a, b) in routes else 1 / 0)
 module("transport", globalTransport=log("transport"), isPlaying=lambda: 0, isRecording=lambda: 0)
 module("ui", isMetronomeEnabled=lambda: 0, setHintMsg=log("hint"))
 module("channels", channelCount=lambda: len(RACK), selectedChannel=lambda: state["selected"], selectOneChannel=select,
-       getChannelName=lambda i: RACK[i].name, setChannelVolume=log("volume"), setChannelPan=log("pan"))
+       getChannelName=lambda i: RACK[i].name, setChannelVolume=log("volume"), setChannelPan=log("pan"),
+       getChannelVolume=lambda i: 0.78, getChannelPan=lambda i: 0.0, getChannelPitch=lambda i: pitch.get(i, 0.0),
+       setChannelPitch=lambda i, v: pitch.__setitem__(i, v), getTargetFxTrack=lambda i: RACK[i].track)
 module("plugins", isValid=lambda i: True, getPluginName=lambda i: RACK[i].plugin, getParamCount=lambda i: len(RACK[i].params),
-       getParamName=lambda p, i: RACK[i].params[p], setParamValue=log("param"),
+       getParamName=lambda p, i: RACK[i].params[p], getParamValue=lambda p, i: values.get((i, p), 0.5),
+       setParamValue=lambda v, p, i: values.__setitem__((i, p), v),
        getPadInfo=lambda ch, slot, option, pad=-1: len(FPC_A + FPC_B) if option == 0 else (FPC_A + FPC_B)[pad])
 
 spec = importlib.util.spec_from_file_location("device_MikroBridge", SCRIPT)
@@ -65,7 +78,11 @@ def message(kind, channel, data1, data2):
 
 class ScriptTest(unittest.TestCase):
     def setUp(self):
-        state.update(selected=0, tempo=140.0)
+        state.update(selected=0, tempo=140000)
+        values.clear()
+        routes.clear()
+        eq.clear()
+        pitch.clear()
         script.OnInit()
         CALLS.clear()
 
@@ -81,7 +98,7 @@ class ScriptTest(unittest.TestCase):
         self.assertIn((118, 1400 >> 7), sent)
         self.assertIn((119, 1400 & 127), sent)
         self.assertEqual(sent[-1], (117, 127))
-        state["tempo"] = 90500               # in millesimi
+        state["tempo"] = 90.5                # altre versioni: BPM
         CALLS.clear()
         script.OnRefresh(256)
         self.assertEqual([m[1] >> 16 for m in CALLS], [905 >> 7, 905 & 127])
@@ -100,24 +117,80 @@ class ScriptTest(unittest.TestCase):
         state["selected"] = 1
         self.assertEqual(message(0x90, 0, 39, 100).data1, 39)      # sugli altri strumenti non tocca niente
 
-    def test_knob(self):
-        self.assertTrue(message(0xB0, 0, 7, 127).handled)
-        message(0xB0, 0, 10, 0)
-        message(0xB0, 0, 10, 64)
-        message(0xB0, 0, 10, 127)
-        self.assertEqual(CALLS, [("volume", 0, 1.0), ("pan", 0, -1.0), ("pan", 0, 0.0), ("pan", 0, 1.0)])
+    def info(self, mode):
+        """Cosa sa il ponte dopo PAD MODE: {effetto: (valore, iniziale)}; iniziale None = c'è ma non si sa."""
         CALLS.clear()
-        state["selected"] = 1                # plugin di FL: per nome
-        message(0xB0, 0, 74, 127)
-        message(0xB0, 0, 91, 0)
-        self.assertEqual(CALLS, [("param", 1.0, 1, 1), ("param", 0.0, 4, 1)])
-        self.assertFalse(message(0xB0, 0, 73, 64).handled)         # non ce l'ha: passa a FL
+        message(0xB0, 15, 117, mode)
+        sent = {c[1] >> 8 & 127: c[1] >> 16 for c in CALLS if c[0] == "out" and c[1] & 15 == 14}
+        self.assertIn(96, sent)
+        return {fx: (sent.get(fx), sent.get(32 + fx)) for fx in range(1, 11) if sent[64 + fx]}
+
+    def test_only_effects_the_channel_has(self):
+        self.assertEqual(sorted(self.info(0)), [1, 4, 5, 7, 8])                 # FPC: filtro (mixer), volume, pan, riverbero, eco
+        self.assertEqual(sorted(self.info(1)), [1, 2, 4, 5, 7, 8, 9, 10])       # FLEX
+        self.assertEqual(sorted(self.info(3)), [1, 4, 5, 7, 8, 10])             # FL Keys: filtro dal mixer
+        TRACKS[7], saved = "Altro", TRACKS[7]
+        self.assertNotIn(7, self.info(0))                                       # senza la traccia Riverbero
+        TRACKS[7] = saved
+
+    def test_knob_starts_from_the_sound(self):
+        info = self.info(2)
+        self.assertEqual(info[4], (99, 99))
+        self.assertEqual(info[5], (64, 64))
+        self.assertEqual(info[1], (48, 48))                                     # 0,5 tra 0,2 e 1
+        self.assertEqual(info[7], (0, 0))
+        message(0xB0, 0, 74, 0)
+        self.assertAlmostEqual(values[1, 2], 0.2)                               # il fondo non è silenzio
+        message(0xB0, 0, 73, 127)
+        self.assertAlmostEqual(values[1, 0], 0.6)
+        self.assertEqual(self.info(2)[1], (0, 48))                              # si ricorda da dove era partito
+        message(0xB0, 0, 74, 48)
+        self.assertEqual(values[1, 2], 0.5)                                     # premuta: valore esatto
+
+    def test_sends(self):
+        self.info(2)
+        message(0xB0, 0, 91, 127)
+        message(0xB0, 0, 93, 0)
+        self.assertEqual(routes, {(2, 7): 0.8, (2, 8): 0.0})
+        self.assertEqual(self.info(2)[7], (127, 0))
+
+    def test_volume_and_pan(self):
+        for cc, value in ((7, 127), (10, 0), (10, 65), (10, 127), (10, 64)):
+            self.assertTrue(message(0xB0, 0, cc, value).handled)
+        done = [c for c in CALLS if c[0] in ("volume", "pan")]
+        self.assertEqual([c[2] for c in done], [1.0, -1.0, 1 / 63.0, 1.0, 0.0])
+
+    def test_channel_picked_by_hand(self):
+        state["selected"] = 5                # VST: il CC vero, da un valore che FL non sa dire
         CALLS.clear()
-        state["selected"] = 3                # VST: il CC vero
-        for cc in (1, 11, 71, 72, 73, 74, 91, 93):
+        script.OnRefresh(32)
+        self.assertTrue(CALLS)
+        for cc in (1, 11, 71, 72, 73, 74):
             self.assertTrue(message(0xB0, 0, cc, 127).handled)
-            self.assertEqual(CALLS.pop(), ("param", 1.0, 4096 + cc, 3))
-        self.assertFalse(message(0xE0, 0, 0, 64).handled)          # pitch bend: lo fa FL
+            self.assertEqual(values[5, 4096 + cc], 1.0)
+        CALLS.clear()
+        script.OnRefresh(32)
+        self.assertEqual(CALLS, [])          # stesso canale: niente da fare
+        state["selected"] = 0
+        self.assertFalse(message(0xB0, 0, 73, 64).handled)         # FPC non ha l'attacco: passa a FL
+
+    def test_mixer_filter(self):
+        self.assertEqual(self.info(3)[1], (127, 127))              # tutto aperto
+        message(0xB0, 0, 74, 0)
+        self.assertEqual(eq[4, 2, "gain"], 0.0)
+        self.assertAlmostEqual(eq[4, 2, "freq"], 0.45)
+        self.assertEqual(self.info(3)[1], (0, 127))                # cambiare modo non perde il punto di partenza
+        message(0xB0, 0, 74, 127)
+        self.assertEqual((eq[4, 2, "gain"], eq[4, 2, "freq"]), (0.5, 0.85))
+
+    def test_pitch(self):
+        pitch[0] = 0.25                      # canale già accordato: il centro è lì
+        self.assertTrue(message(0xE0, 0, 0, 96).handled)
+        self.assertEqual(pitch[0], 0.75)
+        message(0xE0, 0, 0, 0)
+        self.assertEqual(pitch[0], -0.75)
+        message(0xE0, 0, 0, 64)
+        self.assertEqual(pitch[0], 0.25)
 
     def test_buttons(self):
         message(0xB0, 15, 20, 127)

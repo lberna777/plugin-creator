@@ -79,8 +79,9 @@ COLPI FANTASMA E DOPPI COLPI
 
 EFFETTI E ARPEGGIATORE
 ---------------------
-In FL lo script manda l'effetto al canale selezionato: volume e pan al canale, gli
-altri se lo strumento ha quel comando. In Logic e Ableton arrivano come CC sul
+In FL lo script manda l'effetto al canale selezionato e GROUP salta quelli che non
+ha. Riverbero ed eco sono mandate verso due tracce del mixer di nome "Riverbero"
+ed "Eco". In Logic e Ableton arrivano come CC sul
 canale 1: 1, 7, 10, 11, 71, 72, 73, 74, 91, 93, più il pitch bend.
 L'arpeggiatore prende il tempo da FL. Per averlo agganciato al battere: MIDI
 settings, Output "Mikro MK2 Bridge", accendi "Send master sync".

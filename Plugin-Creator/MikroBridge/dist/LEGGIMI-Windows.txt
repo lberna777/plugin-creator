@@ -22,6 +22,8 @@ PRIMA VOLTA
 
 Nel progetto di FL servono canali con questi nomi: Batteria, 808, Melodia,
 Accordi. PAD MODE seleziona da solo quello giusto.
+Per riverbero ed eco sulla manopola servono due tracce del mixer di nome
+"Riverbero" ed "Eco", con solo l'effetto, e ogni canale su una traccia sua.
 
 
 SUONARE
@@ -47,8 +49,8 @@ MIDI settings, Output "Mikro MK2 Bridge Luci", accendi "Send master sync".
 SE QUALCOSA NON VA
 ------------------
 - "Mikro occupata": chiudi Maschine e, in Gestione attività, NIHardwareAgent.
-- Un effetto della manopola non si sente: lo strumento non ha quel comando.
-  In FL: tasto destro sul parametro > "Link to controller", gira la manopola.
-  Se lo script lo prende già lui, scegli un altro effetto della manopola.
+- GROUP salta un effetto: lo strumento di quel canale non ce l'ha.
+- Riverbero o eco saltati: manca la traccia "Riverbero" o "Eco" nel mixer, o il
+  canale esce direttamente sul Master.
 - Un pad parte da solo o doppio: Regolazioni > Anti-fantasma e Soglia colpo.
 - La Mikro si spegne e riparte: Regolazioni > Luci più basse, o un'altra porta USB.

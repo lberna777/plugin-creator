@@ -6,7 +6,8 @@
 # Cosa fa:
 #   PAD MODE       seleziona il canale "Batteria", "808", "Melodia" o "Accordi" (lo cerca per nome)
 #   PLAY REC RESTART (stop)   GRID (metronomo)   ERASE e SHIFT + pad 1 (annulla)   SHIFT + pad 2 (ripeti)
-#   manopola       volume e pan del canale, filtro e altri effetti sul plugin; effetto "FL" = scorri
+#   manopola       volume, pan, intonazione, parametri dello strumento (filtro: se manca, equalizzatore della traccia); riverbero ed eco = mandate del mixer verso le tracce
+#                  "Riverbero" ed "Eco". Al ponte dice quali effetti ci sono e da che valore partono
 #   FPC            i 16 pad seguono le note del kit caricato, anche se non sono consecutive
 # I CC che non usa restano liberi: si collegano con "Link to controller".
 
@@ -29,35 +30,58 @@ CC_MODE, CC_TEMPO_HIGH, CC_TEMPO_LOW = 117, 118, 119
 
 MODE_CHANNELS = ("batteria", "808", "melodia", "accordi")
 
-CC_VOLUME, CC_PAN = 7, 10
-# Effetti della manopola sui plugin di FL (FLEX...): si cerca un parametro che contenga una di queste parole.
-# Sui VST si manda invece il CC vero, che FL espone come parametro 4096 + CC.
-KNOB_PARAMS = {
-    74: ("cutoff", "filter freq"),
-    71: ("resonance", "filter res"),
-    91: ("reverb mix", "reverb level", "reverb wet", "reverb"),
-    93: ("delay mix", "delay level", "delay wet", "delay", "chorus"),
-    73: ("attack",),
-    72: ("release",),
-    1: ("mod wheel", "modulation"),
-    11: ("expression",),
+# Effetti della manopola, nell'ordine di Mikro Bridge (Arp.h, kKnobFx): posizione -> CC mandato
+CC_MOD, CC_VOLUME, CC_PAN, CC_EXPRESSION, CC_RESONANCE, CC_RELEASE, CC_ATTACK, CC_FILTER, CC_REVERB, CC_DELAY = \
+    1, 7, 10, 11, 71, 72, 73, 74, 91, 93
+KNOB_FX = {1: CC_FILTER, 2: CC_RESONANCE, 3: CC_MOD, 4: CC_VOLUME, 5: CC_PAN, 6: CC_EXPRESSION,
+           7: CC_REVERB, 8: CC_DELAY, 9: CC_ATTACK, 10: CC_RELEASE}
+
+# Riverbero ed eco sono uguali per tutti: mandate dalla traccia del canale a queste due tracce del mixer
+SENDS = {CC_REVERB: "riverbero", CC_DELAY: "eco"}
+SEND_MAX = 0.8            # 0 dB
+# Chi non ha un filtro suo (FL Keys, FPC) lo riceve dall'equalizzatore della traccia: la banda alta scende e
+# si allarga verso il basso. Frequenza a fondo corsa, sulla scala 0..1 di FL
+EQ_CLOSED_FREQUENCY, EQ_FLAT = 0.45, 0.5
+
+# Parametri degli strumenti di FL: CC -> (nome, minimo, massimo). Quello che manca non c'è o non si sente.
+# Limiti misurati su FLEX: col filtro a 0 l'808 sparisce, con l'attacco a 1 le note corte non si sentono.
+PLUGIN_PARAMS = {
+    "FLEX": {
+        CC_FILTER: ("filter cutoff", 0.2, 1.0),
+        CC_RESONANCE: ("filter resonance", 0.0, 1.0),
+        CC_ATTACK: ("attack", 0.0, 0.6),
+        CC_RELEASE: ("release", 0.0, 1.0),
+    },
+    "FL Keys": {
+        CC_RELEASE: ("release", 0.0, 1.0),
+    },
+    "FPC": {},
 }
+# Ai VST si manda il CC vero, che FL espone come parametro 4096 + CC
 VST_PARAM_COUNT, VST_FIRST_CC = 4240, 4096
-MAX_PARAMS = 512          # oltre non si cerca: nessun plugin di FL ne ha tanti
+MAX_PARAMS = 512          # oltre non si cerca
+
+# Risposta al ponte sul canale 15: CC = posizione dell'effetto + uno di questi
+FX_CHANNEL = 14
+FX_VALUE, FX_INITIAL, FX_AVAILABLE, FX_DONE, FX_MODE = 0, 32, 64, 96, 97
 
 FIRST_DRUM_NOTE = 36      # il ponte manda C1 e seguenti, consecutive
 
 lastLeds = {}
 lastTempo = [0]
-paramCache = {}           # (canale, plugin, CC) -> indice del parametro, o None
+effects = {}              # CC -> Effect del canale selezionato
+currentMode = [0]         # ultimo modo detto dal ponte
+effectsOwner = [None]     # canale e plugin a cui appartengono
+initials = {}             # (canale, CC) -> valore trovato la prima volta: ci torna la manopola premuta
+eqOpen = {}               # traccia -> frequenza della banda alta prima di toccarla
 padNotes = {}             # canale -> note dei pad di FPC, dalla più bassa
 
 
 # ------------------------------------------------------------------ verso il ponte
 
-def sendCC(cc, value):
+def sendCC(cc, value, channel=CTRL_CHANNEL):
     if device.isAssigned():
-        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + CTRL_CHANNEL + (cc << 8) + (value << 16))
+        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + channel + (cc << 8) + (value << 16))
 
 
 def sendLed(cc, on):
@@ -89,10 +113,13 @@ def sync():
     """Stato completo, poi si chiede al ponte in che modo è."""
     lastLeds.clear()
     lastTempo[0] = 0
-    paramCache.clear()
+    initials.clear()
+    eqOpen.clear()
+    effectsOwner[0] = None
     padNotes.clear()
     refreshLeds()
     refreshTempo()
+    refreshEffects(True, False)    # al ponte si raccontano quando risponde col modo
     sendCC(CC_MODE, 127)
 
 
@@ -105,11 +132,13 @@ def selectedChannel():
 def selectMode(mode):
     if not 0 <= mode < len(MODE_CHANNELS):
         return
+    currentMode[0] = mode
     wanted = MODE_CHANNELS[mode]
     names = [channels.getChannelName(i).strip().lower() for i in range(channels.channelCount())]
     match = [i for i, n in enumerate(names) if n == wanted] or [i for i, n in enumerate(names) if n.startswith(wanted)]
     if match:
         channels.selectOneChannel(match[0])
+        refreshEffects(True)
     else:
         ui.setHintMsg("Mikro Bridge: manca un canale di nome " + wanted.capitalize())
 
@@ -131,41 +160,146 @@ def fpcNotes(channel):
     return padNotes[channel]
 
 
-def findParam(channel, name, cc):
-    key = (channel, name, cc)
-    if key not in paramCache:
-        count = plugins.getParamCount(channel)
-        found = None
-        if count >= VST_PARAM_COUNT:
-            found = VST_FIRST_CC + cc
+class Effect:
+    """Un comando di FL girato dalla manopola: 0..127 sul ponte, minimo..massimo in FL."""
+
+    def __init__(self, read, write, low, high):
+        self.read, self.write, self.low, self.high = read, write, low, high
+        self.initial = None                      # valore esatto in FL; None = non si sa (VST)
+
+    def toKnob(self, value):
+        return max(0, min(127, int(round((value - self.low) / (self.high - self.low) * 127))))
+
+    def turn(self, knob):
+        if self.initial is not None and knob == self.toKnob(self.initial):
+            self.write(self.initial)             # al valore del suono si torna esatti, non arrotondati
+        elif self.low == -self.high:
+            self.write((knob - 64) / 63.0 * self.high if knob > 0 else self.low)    # pan: 64 = centro
         else:
-            names = [plugins.getParamName(i, channel).lower() for i in range(min(count, MAX_PARAMS))]
-            for word in KNOB_PARAMS[cc]:
-                match = [i for i, n in enumerate(names) if word in n]
-                if match:
-                    found = match[0]
-                    break
-        paramCache[key] = found
-    return paramCache[key]
+            self.write(self.low + (self.high - self.low) * knob / 127.0)
+
+
+class PanEffect(Effect):
+    def toKnob(self, value):
+        return max(0, min(127, int(round(64 + value * (64 if value < 0 else 63)))))
+
+
+def paramEffect(channel, param, low, high):
+    return Effect(lambda: plugins.getParamValue(param, channel),
+                  lambda value: plugins.setParamValue(value, param, channel), low, high)
+
+
+def sendEffect(track, target):
+    def read():
+        return mixer.getRouteToLevel(track, target) if mixer.getRouteSendActive(track, target) else 0.0
+
+    def write(level):
+        if not mixer.getRouteSendActive(track, target):
+            mixer.setRouteTo(track, target, True)
+            mixer.afterRoutingChanged()
+        mixer.setRouteToLevel(track, target, level)
+
+    return Effect(read, write, 0.0, SEND_MAX)
+
+
+def eqFilter(track):
+    band = mixer.getEqBandCount() - 1
+    openGain = max(EQ_FLAT, mixer.getEqGain(track, band))
+    openFrequency = eqOpen.setdefault(track, mixer.getEqFrequency(track, band))
+
+    def write(gain):
+        closed = 1.0 - gain / openGain
+        mixer.setEqGain(track, band, gain)
+        mixer.setEqFrequency(track, band, openFrequency + (min(openFrequency, EQ_CLOSED_FREQUENCY) - openFrequency) * closed)
+
+    return Effect(lambda: mixer.getEqGain(track, band), write, 0.0, openGain)
+
+
+def turnPitch(data1, data2):
+    """Il pitch bend muove l'intonazione del canale: vale per ogni strumento. Al centro torna quella di partenza."""
+    channel = selectedChannel()
+    if channel < 0:
+        return False
+    refreshEffects()
+    start = initials.setdefault((effectsOwner[0], "pitch"), channels.getChannelPitch(channel))
+    bend = ((data1 | data2 << 7) - 8192) / 8192.0
+    channels.setChannelPitch(channel, max(-1.0, min(1.0, start + bend)))
+    return True
+
+
+def findTrack(name):
+    for i in range(1, mixer.trackCount()):
+        if mixer.getTrackName(i).strip().lower().startswith(name):
+            return i
+    return -1
+
+
+def buildEffects(channel):
+    """Solo gli effetti che su questo canale fanno qualcosa."""
+    found = {
+        CC_VOLUME: Effect(lambda: channels.getChannelVolume(channel), lambda v: channels.setChannelVolume(channel, v), 0.0, 1.0),
+        CC_PAN: PanEffect(lambda: channels.getChannelPan(channel), lambda v: channels.setChannelPan(channel, v), -1.0, 1.0),
+    }
+    track = channels.getTargetFxTrack(channel)
+    for cc, name in SENDS.items():
+        target = findTrack(name)
+        if track > 0 and target > 0 and track != target:     # 0 = Master: da lì non si può mandare
+            found[cc] = sendEffect(track, target)
+
+    if not plugins.isValid(channel):
+        if track > 0:
+            found[CC_FILTER] = eqFilter(track)
+        return found
+    count = plugins.getParamCount(channel)
+    if count >= VST_PARAM_COUNT:
+        for cc in KNOB_FX.values():
+            if cc not in found and cc not in SENDS:
+                found[cc] = paramEffect(channel, VST_FIRST_CC + cc, 0.0, 1.0)
+                found[cc].read = None
+        return found
+    wanted = PLUGIN_PARAMS.get(pluginName(channel), {})
+    if wanted:
+        names = [plugins.getParamName(i, channel).strip().lower() for i in range(min(count, MAX_PARAMS))]
+        for cc, (name, low, high) in wanted.items():
+            match = [i for i, n in enumerate(names) if n == name] or [i for i, n in enumerate(names) if n.startswith(name)]
+            if match:
+                found[cc] = paramEffect(channel, match[0], low, high)
+    if CC_FILTER not in found and track > 0:
+        found[CC_FILTER] = eqFilter(track)
+    return found
+
+
+def refreshEffects(force=False, tell=True):
+    """Trova gli effetti del canale selezionato e dice al ponte quali sono e da che valore partono."""
+    channel = selectedChannel()
+    owner = (channel, channels.getChannelName(channel), pluginName(channel)) if channel >= 0 else None
+    if owner == effectsOwner[0] and not force:
+        return
+    effectsOwner[0] = owner
+    effects.clear()
+    if channel >= 0:
+        effects.update(buildEffects(channel))
+    for cc, effect in effects.items():
+        if effect.read:
+            effect.initial = initials.setdefault((owner, cc), effect.read())
+    if not tell:
+        return
+    sendCC(FX_MODE, currentMode[0], FX_CHANNEL)
+    for position, cc in KNOB_FX.items():
+        effect = effects.get(cc)
+        sendCC(FX_AVAILABLE + position, 127 if effect else 0, FX_CHANNEL)
+        if effect and effect.read:
+            sendCC(FX_INITIAL + position, effect.toKnob(effect.initial), FX_CHANNEL)
+            sendCC(FX_VALUE + position, effect.toKnob(effect.read()), FX_CHANNEL)
+    sendCC(FX_DONE, 127, FX_CHANNEL)
 
 
 def turnEffect(cc, value):
     """True se l'effetto è arrivato al canale. Se no il CC prosegue in FL come un CC qualunque."""
-    channel = selectedChannel()
-    if channel < 0:
+    refreshEffects()
+    if cc not in effects:
         return False
-    if cc == CC_VOLUME:
-        channels.setChannelVolume(channel, value / 127.0)
-        return True
-    if cc == CC_PAN:
-        channels.setChannelPan(channel, max(-1.0, min(1.0, (value - 64) / 63.0)))
-        return True
-    if cc not in KNOB_PARAMS or not plugins.isValid(channel):
-        return False
-    param = findParam(channel, pluginName(channel), cc)
-    if param is None:
-        return False
-    plugins.setParamValue(value / 127.0, param, channel)
+    effects[cc].turn(value)
     return True
 
 
@@ -202,9 +336,11 @@ def OnMidiMsg(event):
     if event.midiChan == PAD_CHANNEL:
         if event.midiId in (midi.MIDI_NOTEON, midi.MIDI_NOTEOFF):
             onNote(event)
-        elif event.midiId == midi.MIDI_CONTROLCHANGE and turnEffect(event.data1, event.data2):
-            event.handled = True
-        return   # note, pitch bend e il resto: a FL come sempre
+        elif event.midiId == midi.MIDI_CONTROLCHANGE:
+            event.handled = turnEffect(event.data1, event.data2)
+        elif event.midiId == midi.MIDI_PITCHBEND:
+            event.handled = turnPitch(event.data1, event.data2)
+        return   # le note e il resto: a FL come sempre
 
     if event.midiChan != CTRL_CHANNEL or event.midiId != midi.MIDI_CONTROLCHANGE:
         return
@@ -243,6 +379,7 @@ def OnRefresh(flags):
     if flags & midi.HW_Dirty_LEDs:
         refreshLeds()
         refreshTempo()
-    if flags & midi.HW_ChannelEvent:    # canali o plugin cambiati: le ricerche fatte non valgono più
-        paramCache.clear()
+    if flags & midi.HW_ChannelEvent:          # canali o plugin cambiati
         padNotes.clear()
+    if flags & (midi.HW_ChannelEvent | midi.HW_Dirty_FocusedWindow):
+        refreshEffects()                      # lavora solo se il canale selezionato è un altro

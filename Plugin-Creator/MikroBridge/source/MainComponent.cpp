@@ -178,7 +178,7 @@ MainComponent::MainComponent (Bridge& b, juce::PropertiesFile& p) : bridge (b), 
     arpLatch.onClick    = [&s, this] { s.arpLatch = arpLatch.getToggleState(); };
     arpPattern.onChange = [&s, this] { s.arpPattern = arpPattern.getSelectedId() - 1; };
     arpRate.onChange    = [&s, this] { s.arpRate = arpRate.getSelectedId() - 1; };
-    knob.onChange       = [&s, this] { s.knobFx = knob.getSelectedId() - 1; };
+    knob.onChange       = [&s, this] { s.knobFx[bridge.mode()] = knob.getSelectedId() - 1; };
 
     // ---- regolazioni
     tuning.setColour (juce::TextButton::buttonColourId, Col::pad);
@@ -271,9 +271,9 @@ void MainComponent::load()
         for (int m = 0; m < mikro::kNumModes; ++m)
         {
             s.base[m] = juce::jlimit (0, 112, props.getIntValue ("base" + juce::String (m), s.base[m]));
+            s.knobFx[m] = juce::jlimit (0, mikro::kNumKnobFx - 1, props.getIntValue ("knobFx" + juce::String (m), s.knobFx[m]));
             s.arp[m] = props.getBoolValue ("arp" + juce::String (m), s.arp[m]);
         }
-        s.knobFx = juce::jlimit (0, mikro::kNumKnobFx - 1, props.getIntValue ("knobFx", s.knobFx));
     }
     s.mood        = juce::jlimit (0, mikro::kNumMoods - 1, props.getIntValue ("mood", s.mood));
     s.transpose   = juce::jlimit (-6, 6, props.getIntValue ("transpose", s.transpose));
@@ -298,6 +298,7 @@ void MainComponent::save()
     for (int m = 0; m < mikro::kNumModes; ++m)
     {
         props.setValue ("base" + juce::String (m), s.base[m].load());
+        props.setValue ("knobFx" + juce::String (m), s.knobFx[m].load());
         props.setValue ("arp" + juce::String (m), s.arp[m].load());
     }
     props.setValue ("mood", s.mood.load());
@@ -306,7 +307,6 @@ void MainComponent::save()
     props.setValue ("threshold", s.threshold.load());
     props.setValue ("crosstalk", s.crosstalk.load());
     props.setValue ("ledLevel", s.ledLevel.load());
-    props.setValue ("knobFx", s.knobFx.load());
     props.setValue ("arpPattern", s.arpPattern.load());
     props.setValue ("arpRate", s.arpRate.load());
     props.setValue ("arpOctaves", s.arpOctaves.load());
@@ -320,9 +320,9 @@ void MainComponent::save()
 juce::Array<int> MainComponent::stateNow() const
 {
     const auto& s = bridge.settings;
-    juce::Array<int> a { s.mode, s.mood, s.transpose, s.curve, s.threshold, s.crosstalk, s.ledLevel, s.knobFx,
+    juce::Array<int> a { s.mode, s.mood, s.transpose, s.curve, s.threshold, s.crosstalk, s.ledLevel, bridge.knobFx(),
                          s.arpPattern, s.arpRate, s.arpOctaves, s.arpGate, s.arpBpm, int (s.arpLatch.load()),
-                         int (s.flippedPads.load()), bridge.mirror.knobValue };
+                         int (s.flippedPads.load()), bridge.mirror.knobValue, int (bridge.mirror.knobAvailable[bridge.mode()].load()) };
     for (int m = 0; m < mikro::kNumModes; ++m)
         a.addArray ({ s.base[m].load(), int (s.arp[m].load()) });
     return a;
@@ -353,7 +353,10 @@ void MainComponent::showState()
     arpLatch.setEnabled (! drums);
     arpPattern.setSelectedId (s.arpPattern + 1, quiet);
     arpRate.setSelectedId (s.arpRate + 1, quiet);
-    knob.setSelectedId (s.knobFx + 1, quiet);
+    for (int i = 0; i < mikro::kNumKnobFx; ++i)   // spenti gli effetti che lo strumento non ha
+        knob.setItemEnabled (i + 1, mikro::kKnobFx[i].cc == mikro::kKnobFxArpRate ? bridge.arpOn()
+                                                                                 : ((bridge.mirror.knobAvailable[mode].load() >> i) & 1u) != 0);
+    knob.setSelectedId (bridge.knobFx() + 1, quiet);
 
     curve.setSelectedId (s.curve + 1, quiet);
     threshold.setValue (s.threshold, quiet);
@@ -438,7 +441,7 @@ void MainComponent::paint (juce::Graphics& g)
 
     // Valore dell'effetto della manopola
     const auto bar = knobBar.toFloat();
-    const int fx = bridge.settings.knobFx.load();
+    const int fx = bridge.knobFx();
     const int cc = mikro::kKnobFx[fx].cc;
     if (cc == mikro::kKnobFxDaw)
         return;

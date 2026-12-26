@@ -66,7 +66,7 @@ struct Rig
 static void testKnobEffects()
 {
     Rig r;
-    r.bridge.settings.knobFx = 0;
+    r.bridge.settings.knobFx[0] = 0;
     r.bridge.settings.arp[0] = true;   // così il giro comprende anche la velocità dell'arpeggiatore
     r.turn (1);
     CHECK (r.sent.back().isController() && r.sent.back().getChannel() == 16 && r.sent.back().getControllerNumber() == 14
@@ -75,7 +75,7 @@ static void testKnobEffects()
     for (int fx = 1; fx < kNumKnobFx; ++fx)
     {
         r.click (Group);
-        CHECK (r.bridge.settings.knobFx.load() == fx);
+        CHECK (r.bridge.knobFx() == fx);
         const auto& k = kKnobFx[fx];
         const int direction = k.initial > 64 ? -1 : 1;
         r.sent.clear();
@@ -110,6 +110,39 @@ static void testKnobEffects()
         else
             CHECK (r.sent[0].getControllerValue() == k.initial);
     }
+}
+
+// Lo script FL dice cosa ha lo strumento: GROUP salta il resto, la manopola parte dal valore del suono
+static void testKnobInfo()
+{
+    Rig r;
+    auto info = [&r] (int cc, int value) { r.bridge.testIncoming (juce::MidiMessage::controllerEvent (15, cc, value)); };
+    r.bridge.settings.mode = int (Mode::Melody);
+    r.bridge.testTick (0.0);
+    info (Bridge::kKnobInfoMode, int (Mode::Melody));
+    for (int fx = 1; fx <= 10; ++fx)
+        info (64 + fx, fx == 2 || fx == 4 || fx == 7 ? 127 : 0);   // risonanza, volume, riverbero
+    info (32 + 2, 64);
+    info (2, 80);
+    info (Bridge::kKnobInfoDone, 127);
+    CHECK (r.bridge.knobFx() == 2);           // il filtro non c'è: primo effetto disponibile
+    r.sent.clear();
+    r.turn (1);
+    CHECK (r.sent.size() == 1 && r.sent[0].getControllerNumber() == 71 && r.sent[0].getControllerValue() == 83);
+    r.click (EncoderPush);
+    CHECK (r.sent.back().getControllerValue() == 64);
+    std::vector<int> visited;
+    for (int i = 0; i < 5; ++i)
+    {
+        r.click (Group);
+        visited.push_back (r.bridge.knobFx());
+    }
+    CHECK ((visited == std::vector<int> { 4, 7, 11, 0, 2 }));
+    r.click (PadMode);                        // gli altri modi non ne risentono, neanche se la risposta arriva tardi
+    info (Bridge::kKnobInfoMode, int (Mode::Melody));
+    info (64 + 1, 0);
+    info (Bridge::kKnobInfoDone, 127);
+    CHECK (r.bridge.knobFx() == 1 && r.bridge.mirror.knobAvailable[3].load() == kAllKnobFx);
 }
 
 static void testModes()
@@ -185,6 +218,7 @@ int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
     testKnobEffects();
+    testKnobInfo();
     testModes();
     testArp();
     if (failures == 0)

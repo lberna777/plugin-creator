@@ -43,7 +43,8 @@ public:
         std::atomic<int> curve { int (mikro::VelocityCurve::Linear) };
         std::atomic<int> threshold { 250 };
         std::atomic<int> crosstalk { 35 };  // anti-fantasma: % della pressione del pad più premuto (0 = spento)
-        std::atomic<int> knobFx { 1 };      // effetto dell'encoder (mikro::kKnobFx), si cambia con GROUP
+        // effetto dell'encoder (mikro::kKnobFx), si cambia con GROUP; ogni modo ricorda il suo
+        std::atomic<int> knobFx[kNumModes] { { 4 }, { 1 }, { 1 }, { 1 } };
         std::atomic<bool> arp[kNumModes] {};// arpeggiatore, acceso modo per modo (batteria e 808: ripete il pad)
         std::atomic<int> arpPattern { 0 }, arpRate { 3 }, arpOctaves { 1 }, arpGate { 60 };
         std::atomic<bool> arpLatch { false };
@@ -60,6 +61,8 @@ public:
         std::atomic<int> feedback[mikro::kNumPads] {};   // velocity ricevuta dal DAW
         std::atomic<int> lastNote { -1 }, lastVelocity { 0 };
         std::atomic<int> lastPad { -1 };   // per mostrare l'ultimo accordo
+        // effetti che lo strumento del modo ha davvero, detti dallo script di FL (senza script: tutti)
+        std::atomic<uint32_t> knobAvailable[kNumModes] { { mikro::kAllKnobFx }, { mikro::kAllKnobFx }, { mikro::kAllKnobFx }, { mikro::kAllKnobFx } };
         std::atomic<int> knobValue { 0 };  // valore dell'effetto della manopola, 0..127
         std::atomic<double> knobTouchedMs { -1.0e9 };   // il display mostra l'effetto per un po'
         std::atomic<double> clockBpm { 0.0 };           // tempo dal clock MIDI del DAW (0 = nessuno)
@@ -81,6 +84,7 @@ public:
 
     int mode() const noexcept { return juce::jlimit (0, kNumModes - 1, settings.mode.load()); }
     bool arpOn() const noexcept { return settings.arp[mode()].load(); }
+    int knobFx() const noexcept { return juce::jlimit (0, mikro::kNumKnobFx - 1, settings.knobFx[mode()].load()); }
     int noteForPad (int physicalPad) const noexcept;               // in Accordi: la fondamentale
     bool chordMode() const noexcept   { return mode() == int (Mode::Chords); }
     juce::String chordLabel (int physicalPad) const;               // "Am"
@@ -92,6 +96,9 @@ public:
     static constexpr int kPadChannel = 1, kCtrlChannel = 16;
     // Dialogo con lo script FL: modo attuale (dallo script: "dimmelo"), tempo in decimi di BPM su due CC
     static constexpr int kModeCc = 117, kTempoHighCc = 118, kTempoLowCc = 119;
+    // Effetti del canale attivo, dallo script FL sul canale 15: CC = effetto + valore / valore iniziale / c'è o no
+    static constexpr int kKnobInfoChannel = 15, kKnobInfoInitial = 32, kKnobInfoAvailable = 64, kKnobInfoDone = 96,
+                         kKnobInfoMode = 97;   // di quale modo si parla: apre il racconto
     static int ccForButton (int buttonIndex, bool shift) noexcept;   // -1 = tasto locale
 
     // Per i test: tutto quello che verrebbe mandato al DAW, e report USB finti in ingresso
@@ -147,14 +154,15 @@ private:
     mikro::Arpeggiator arp;
     // Quanti pad tengono ogni nota: due accordi con note in comune non si spengono a vicenda
     uint8_t noteRefs[128] {};
-    int knobValues[kNumModes][mikro::kNumKnobFx] {};   // ogni modo suona uno strumento diverso: valori suoi
+    void handleKnobInfo (int cc, int value);
+    std::atomic<int> knobValues[kNumModes][mikro::kNumKnobFx] {}, knobInitial[kNumModes][mikro::kNumKnobFx] {};   // ogni modo suona uno strumento diverso: valori suoi
     // Modo e arpeggiatore in uso nel thread USB: se la finestra o un tasto li cambiano, syncState stacca
     // prima le note rimaste (altrimenti resterebbero appese)
     int activeMode = 0;
     bool activeArp = false;
     std::atomic<bool> arpRestart { false };
     double lastClockMs = -1.0, clockInterval = 0.0;   // thread MIDI
-    int clockCount = 0, tempoHigh = 0;
+    int clockCount = 0, tempoHigh = 0, knobInfoMode = 0;
     std::atomic<double> beatMs { -1.0 };              // ultimo movimento (1/4) del clock
     std::atomic<double> clockSeenMs { -1.0e9 };
     bool shiftPadDown[mikro::kNumPads] {};

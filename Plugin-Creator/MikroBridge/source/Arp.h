@@ -68,11 +68,15 @@ inline int turnedKnob (int fx, int value, int delta) noexcept
 }
 
 // Effetto prima/dopo: la velocità dell'arpeggiatore si salta se l'arpeggiatore è spento (non farebbe niente)
-inline int nextKnobFx (int fx, int direction, bool arpOn) noexcept
+// e così gli effetti che il DAW dice di non avere (available, un bit per effetto)
+inline constexpr uint32_t kAllKnobFx = (1u << kNumKnobFx) - 1;
+
+inline int nextKnobFx (int fx, int direction, bool arpOn, uint32_t available = kAllKnobFx) noexcept
 {
+    available |= 1u;   // "Scorri in FL" c'è sempre: il giro finisce
     do
         fx = (fx + direction + kNumKnobFx) % kNumKnobFx;
-    while (kKnobFx[fx].cc == kKnobFxArpRate && ! arpOn);
+    while (kKnobFx[fx].cc == kKnobFxArpRate ? ! arpOn : ! ((available >> fx) & 1u));
     return fx;
 }
 
