@@ -312,27 +312,29 @@ def onNote(event):
         event.data1 = notes[pad]     # la nota prosegue verso FL, cambiata
 
 
-def transportButton(command):
-    """Comandi di FL che vogliono premuto e rilasciato (2 = premuto, 0 = rilasciato)."""
-    return lambda pressed, flags: transport.globalTransport(command, 2 if pressed else 0, flags)
-
-
-def onPress(action):
-    return lambda pressed, flags: action() if pressed else None
-
-
+# Una volta sola, alla pressione. Rec e metronomo sono interruttori: mandare a FL anche il rilascio li può rispegnere
 BUTTONS = {
-    CC_PLAY: transportButton(midi.FPT_Play),
-    CC_REC: transportButton(midi.FPT_Record),
-    CC_RESTART: transportButton(midi.FPT_Stop),
-    CC_GRID: transportButton(midi.FPT_Metronome),
-    CC_ERASE: onPress(general.undoUp),
-    CC_UNDO: onPress(general.undoUp),
-    CC_REDO: onPress(general.undoDown),
+    CC_PLAY: transport.start,             # play / pausa
+    CC_REC: transport.record,
+    CC_RESTART: transport.stop,
+    CC_GRID: lambda: transport.globalTransport(midi.FPT_Metronome, 1),
+    CC_ERASE: general.undoUp,
+    CC_UNDO: general.undoUp,
+    CC_REDO: general.undoDown,
 }
 
 
+def onReturnPort():
+    """Script assegnato per sbaglio alla porta delle luci: lì tornano le luci mandate da noi, e la luce di REC
+    sembrerebbe un'altra pressione di REC."""
+    return "luci" in device.getName().lower()
+
+
 def OnMidiMsg(event):
+    if onReturnPort():
+        event.handled = True
+        return
+
     if event.midiChan == PAD_CHANNEL:
         if event.midiId in (midi.MIDI_NOTEON, midi.MIDI_NOTEOFF):
             onNote(event)
@@ -357,7 +359,8 @@ def OnMidiMsg(event):
     elif cc == CC_SHIFT_ENCODER:
         transport.globalTransport(midi.FPT_TempoJog, (value - 64) * 10, event.pmeFlags)   # tempo, 1 BPM a scatto
     elif cc in BUTTONS:
-        BUTTONS[cc](value > 0, event.pmeFlags)
+        if value > 0:
+            BUTTONS[cc]()
     else:
         return
     event.handled = True
@@ -366,7 +369,8 @@ def OnMidiMsg(event):
 # ------------------------------------------------------------------ avvisi da FL
 
 def OnInit():
-    sync()
+    if not onReturnPort():
+        sync()
 
 
 def OnDeInit():
@@ -375,11 +379,13 @@ def OnDeInit():
 
 
 def OnProjectLoad(status):
-    if status == midi.PL_LoadOk:
+    if status == midi.PL_LoadOk and not onReturnPort():
         sync()
 
 
 def OnRefresh(flags):
+    if onReturnPort():
+        return
     if flags & midi.HW_Dirty_LEDs:
         refreshLeds()
         refreshTempo()

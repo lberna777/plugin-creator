@@ -5,7 +5,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
 
-project(MikroBridge VERSION 0.3.1)       # VERSION = unica fonte di verità (titolo della finestra)
+project(MikroBridge VERSION 0.3.2)       # VERSION = unica fonte di verità (titolo della finestra)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # exe autonomo, senza Visual C++ Redistributable
     add_compile_options(/utf-8)

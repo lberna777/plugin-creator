@@ -35,7 +35,7 @@ RACK = [Channel("Batteria", "FPC", 1, ["Pad 1"]), Channel("Melodia", "FLEX", 2, 
 TRACKS = ["Master", "Batteria", "Melodia", "Atmosfera", "Accordi", "808", "Synth", "Riverbero", "ECO 1/8"]
 FPC_A = [49, 55, 51, 53, 48, 47, 45, 43, 40, 38, 46, 44, 37, 36, 42, 54]     # in disordine, come sui pad
 FPC_B = [60, 61, 36]
-state = {"selected": 0, "tempo": 140000}     # FL 2026 dà i millesimi
+state = {"selected": 0, "tempo": 140000, "device": "Mikro MK2 Bridge"}     # FL 2026 dà i millesimi
 values, routes, eq, pitch = {}, {}, {}, {}
 
 
@@ -45,7 +45,7 @@ def select(i):
 
 module("midi", MIDI_CONTROLCHANGE=0xB0, MIDI_NOTEON=0x90, MIDI_NOTEOFF=0x80, MIDI_PITCHBEND=0xE0, FPT_Play=10, FPT_Stop=11,
        FPT_Record=12, FPT_Jog=0, FPT_TempoJog=105, FPT_Metronome=110, PL_LoadOk=100, HW_Dirty_LEDs=256, HW_ChannelEvent=65536, HW_Dirty_FocusedWindow=32)
-module("device", isAssigned=lambda: True, midiOutMsg=log("out"))
+module("device", isAssigned=lambda: True, getName=lambda: state["device"], midiOutMsg=log("out"))
 module("general", undoUp=log("undo"), undoDown=log("redo"))
 module("mixer", getCurrentTempo=lambda: state["tempo"], trackCount=lambda: len(TRACKS), getTrackName=lambda i: TRACKS[i],
        getRouteSendActive=lambda a, b: (a, b) in routes, getRouteToLevel=lambda a, b: routes[a, b],
@@ -54,7 +54,7 @@ module("mixer", getCurrentTempo=lambda: state["tempo"], trackCount=lambda: len(T
        setEqGain=lambda t, b, v: eq.__setitem__((t, b, "gain"), v), setEqFrequency=lambda t, b, v: eq.__setitem__((t, b, "freq"), v),
        setRouteTo=lambda a, b, on: routes.setdefault((a, b), 0.8), afterRoutingChanged=log("routing"),
        setRouteToLevel=lambda a, b, level: routes.__setitem__((a, b), level) if (a, b) in routes else 1 / 0)
-module("transport", globalTransport=log("transport"), isPlaying=lambda: 0, isRecording=lambda: 0)
+module("transport", globalTransport=log("transport"), start=log("start"), stop=log("stop"), record=log("record"), isPlaying=lambda: 0, isRecording=lambda: 0)
 module("ui", isMetronomeEnabled=lambda: 0, setHintMsg=log("hint"))
 module("channels", channelCount=lambda: len(RACK), selectedChannel=lambda: state["selected"], selectOneChannel=select,
        getChannelName=lambda i: RACK[i].name, setChannelVolume=log("volume"), setChannelPan=log("pan"),
@@ -78,7 +78,7 @@ def message(kind, channel, data1, data2):
 
 class ScriptTest(unittest.TestCase):
     def setUp(self):
-        state.update(selected=0, tempo=140000)
+        state.update(selected=0, tempo=140000, device="Mikro MK2 Bridge")
         values.clear()
         routes.clear()
         eq.clear()
@@ -174,6 +174,13 @@ class ScriptTest(unittest.TestCase):
         state["selected"] = 0
         self.assertFalse(message(0xB0, 0, 73, 64).handled)         # FPC non ha l'attacco: passa a FL
 
+    def test_lights_port_never_plays(self):
+        state["device"] = "Mikro MK2 Bridge Luci"
+        self.assertTrue(message(0xB0, 15, 21, 127).handled)        # la luce di REC non è una pressione
+        script.OnInit()
+        script.OnRefresh(0xFFFFF)
+        self.assertEqual(CALLS, [])
+
     def test_mixer_filter(self):
         self.assertEqual(self.info(3)[1], (127, 127))              # tutto aperto
         message(0xB0, 0, 74, 0)
@@ -193,11 +200,10 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(pitch[0], 0.25)
 
     def test_buttons(self):
-        message(0xB0, 15, 20, 127)
-        message(0xB0, 15, 20, 0)
-        message(0xB0, 15, 23, 127)
-        message(0xB0, 15, 23, 0)
-        self.assertEqual(CALLS, [("transport", 10, 2, 0), ("transport", 10, 0, 0), ("undo",)])
+        for cc in (20, 21, 22, 23, 24):      # una pressione = un comando solo, il rilascio non fa niente
+            message(0xB0, 15, cc, 127)
+            self.assertTrue(message(0xB0, 15, cc, 0).handled)
+        self.assertEqual(CALLS, [("start",), ("record",), ("stop",), ("undo",), ("transport", 110, 1)])
         self.assertTrue(message(0xB0, 14, 98, 0).handled)          # prova della porta: si ferma qui
         self.assertFalse(message(0xB0, 15, 36, 127).handled)       # F1: libero
 
