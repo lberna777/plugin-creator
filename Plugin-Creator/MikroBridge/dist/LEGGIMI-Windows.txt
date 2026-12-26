@@ -17,7 +17,8 @@ PRIMA VOLTA
      Input:  "Mikro MK2 Bridge", Enable acceso, Controller type "Mikro Bridge",
              Port 2 (o un altro numero libero).
      Output: "Mikro MK2 Bridge Luci", con LO STESSO numero di Port.
-     L'Input "Mikro MK2 Bridge Luci" va lasciato spento.
+     L'Input "Mikro MK2 Bridge Luci" va lasciato spento, e l'Output
+     "Mikro MK2 Bridge" (senza "Luci") senza numero di Port.
 4. Collega la Mikro a una porta USB del PC. Le due scritte in alto nella
    finestra devono diventare verdi. Se una è gialla, dice cosa manca.
 
@@ -36,6 +37,8 @@ STEP < > ........ ottava sotto / sopra (in Batteria: altri 16 suoni)
 Accordi ......... ogni fila di pad è un giro pronto, da sinistra a destra
 NOTE REPEAT ..... arpeggiatore: tieni i pad e le note partono una alla volta.
                   In Batteria e 808 ripete il pad che tieni premuto
+CONTROL ......... forza fissa: accesa, ogni nota suona uguale anche se premi
+                  piano o forte. Quanto forte: Regolazioni > Forza fissa
 GROUP ........... effetto della manopola (con SHIFT: quello prima)
 manopola ........ gira l'effetto; SHIFT + gira = piano; premuta = come all'inizio
 PLAY  REC  RESTART (stop)  GRID (metronomo)  ERASE (annulla)
@@ -53,6 +56,9 @@ SE QUALCOSA NON VA
   la porta si vede ma è muta. Con FL chiuso, apri Terminale (Amministratore) e
   scrivi:  Restart-Service midisrv -Force
   L'app se ne accorge da sola entro pochi secondi. Poi riapri FL.
+- "In FL sposta l'Output": il numero di Port è sull'Output "Mikro MK2 Bridge".
+  Toglilo da lì e mettilo su "Mikro MK2 Bridge Luci". Finché è sbagliato si
+  suona lo stesso, ma senza luci, tempo ed effetti giusti sulla manopola.
 - "Mikro occupata": chiudi Maschine e, in Gestione attività, NIHardwareAgent.
 - GROUP salta un effetto: lo strumento di quel canale non ce l'ha.
 - Riverbero o eco saltati: manca la traccia "Riverbero" o "Eco" nel mixer, o il

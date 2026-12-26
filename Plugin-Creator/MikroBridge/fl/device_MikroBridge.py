@@ -61,8 +61,11 @@ PLUGIN_PARAMS = {
 VST_PARAM_COUNT, VST_FIRST_CC = 4240, 4096
 MAX_PARAMS = 512          # oltre non si cerca
 
-# Risposta al ponte sul canale 15: CC = posizione dell'effetto + uno di questi
-FX_CHANNEL = 14
+# Tutto quello che va al ponte (luci, tempo, effetti) esce sul canale 15, mai sul 16 dei tasti: se in FL l'Output
+# è messo sulla porta sbagliata torna indietro, e la luce di REC sembrerebbe un'altra pressione di REC.
+# Effetti: CC = posizione dell'effetto + uno di questi. Gli altri CC hanno gli stessi numeri dei tasti
+TO_BRIDGE_CHANNEL = 14
+CC_PROBE = 98             # prova della porta: la manda il ponte e basta
 FX_VALUE, FX_INITIAL, FX_AVAILABLE, FX_DONE, FX_MODE = 0, 32, 64, 96, 97
 
 FIRST_DRUM_NOTE = 36      # il ponte manda C1 e seguenti, consecutive
@@ -79,9 +82,9 @@ padNotes = {}             # canale -> note dei pad di FPC, dalla più bassa
 
 # ------------------------------------------------------------------ verso il ponte
 
-def sendCC(cc, value, channel=CTRL_CHANNEL):
+def sendCC(cc, value):
     if device.isAssigned():
-        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + channel + (cc << 8) + (value << 16))
+        device.midiOutMsg(midi.MIDI_CONTROLCHANGE + TO_BRIDGE_CHANNEL + (cc << 8) + (value << 16))
 
 
 def sendLed(cc, on):
@@ -284,14 +287,14 @@ def refreshEffects(force=False, tell=True):
             effect.initial = initials.setdefault((owner, cc), effect.read())
     if not tell:
         return
-    sendCC(FX_MODE, currentMode[0], FX_CHANNEL)
+    sendCC(FX_MODE, currentMode[0])
     for position, cc in KNOB_FX.items():
         effect = effects.get(cc)
-        sendCC(FX_AVAILABLE + position, 127 if effect else 0, FX_CHANNEL)
+        sendCC(FX_AVAILABLE + position, 127 if effect else 0)
         if effect and effect.read:
-            sendCC(FX_INITIAL + position, effect.toKnob(effect.initial), FX_CHANNEL)
-            sendCC(FX_VALUE + position, effect.toKnob(effect.read()), FX_CHANNEL)
-    sendCC(FX_DONE, 127, FX_CHANNEL)
+            sendCC(FX_INITIAL + position, effect.toKnob(effect.initial))
+            sendCC(FX_VALUE + position, effect.toKnob(effect.read()))
+    sendCC(FX_DONE, 127)
 
 
 def turnEffect(cc, value):
@@ -344,8 +347,10 @@ def OnMidiMsg(event):
             event.handled = turnPitch(event.data1, event.data2)
         return   # le note e il resto: a FL come sempre
 
-    if event.midiChan == FX_CHANNEL:
-        event.handled = True     # prova della porta mandata dal ponte: non deve arrivare a FL
+    if event.midiChan == TO_BRIDGE_CHANNEL:      # niente per FL: la prova della porta, o i nostri messaggi che tornano
+        event.handled = True
+        if event.midiId == midi.MIDI_CONTROLCHANGE and event.data1 != CC_PROBE:
+            ui.setHintMsg("Mikro Bridge: in MIDI settings l'Output giusto e' \"Mikro MK2 Bridge Luci\"")
         return
 
     if event.midiChan != CTRL_CHANNEL or event.midiId != midi.MIDI_CONTROLCHANGE:

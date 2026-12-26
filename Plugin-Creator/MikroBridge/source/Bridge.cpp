@@ -163,7 +163,7 @@ void Bridge::probePorts()
 int Bridge::ccForButton (int buttonIndex, bool shift) noexcept
 {
     const auto id = kButtons[size_t (buttonIndex)].id;
-    for (const auto local : { PadMode, Shift, Group, NoteRepeat, NavLeft, NavRight, StepLeft, StepRight })
+    for (const auto local : { PadMode, Shift, Group, NoteRepeat, NavLeft, NavRight, StepLeft, StepRight, Control })
         if (id == local)
             return -1;
     return (shift ? kFirstShiftButtonCc : kFirstButtonCc) + buttonIndex;
@@ -363,6 +363,15 @@ void Bridge::handleButtons (const ButtonState& now)
                     settings.arp[mode()] = ! arpOn();
                 continue;
             }
+            if (id == Control)   // forza fissa: accesa o spenta mentre si suona
+            {
+                if (is)
+                {
+                    settings.fixedVelocity = ! settings.fixedVelocity.load();
+                    mirror.velocityTouchedMs = juce::Time::getMillisecondCounterHiRes();
+                }
+                continue;
+            }
             if (id == EncoderPush && knobFx() != 0)   // manopola premuta: valore iniziale
             {
                 if (is)
@@ -414,7 +423,8 @@ void Bridge::handlePad (int pad, int pressure, int othersMax, double nowMs)
 
     PadSettings ps;
     ps.onThreshold = juce::jlimit (60, 2000, settings.threshold.load());
-    ps.curve = VelocityCurve (juce::jlimit (0, 3, settings.curve.load()));
+    ps.curve = settings.fixedVelocity.load() ? VelocityCurve::Fixed : VelocityCurve (juce::jlimit (0, 2, settings.curve.load()));
+    ps.fixedVelocity = settings.fixedLevel.load();
     ps.crosstalk = float (juce::jlimit (0, 80, settings.crosstalk.load())) / 100.0f;
 
     const auto events = pads[pad].process (pressure, ps, nowMs, othersMax);
@@ -763,7 +773,8 @@ LedState Bridge::computeLeds()
         const int cc = ccForButton (int (i), false);
         const bool lit = buttons.pressed (b.id) || (cc >= 0 && buttonFeedback[cc].load())
                          || (b.id == PadMode && m != Mode::Drums)
-                         || (b.id == NoteRepeat && arpOn());
+                         || (b.id == NoteRepeat && arpOn())
+                         || (b.id == Control && settings.fixedVelocity.load());
         l[size_t (b.led)] = lit ? 0xFF : 0x00;
     }
 
@@ -824,7 +835,10 @@ DisplayState Bridge::displayState() const noexcept
     s.arp = arpOn();
     s.knobFx = knobFx();
     s.knobValue = mirror.knobValue.load();
-    s.knobShown = juce::Time::getMillisecondCounterHiRes() - mirror.knobTouchedMs.load() < 1500.0;
+    const double now = juce::Time::getMillisecondCounterHiRes(), knobAt = mirror.knobTouchedMs.load(), velocityAt = mirror.velocityTouchedMs.load();
+    s.knobShown = now - knobAt < 1500.0 && knobAt >= velocityAt;
+    s.velocityShown = now - velocityAt < 1500.0 && velocityAt > knobAt;
+    s.fixedVelocity = settings.fixedVelocity.load() ? settings.fixedLevel.load() : 0;
     s.lowNote = noteForPad (0);
     s.highNote = noteForPad (kNumPads - 1);
     for (int p = 0; p < kNumPads; ++p)
@@ -878,12 +892,17 @@ void Bridge::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessag
         inputProbe.echoed = true;
         return;
     }
-    if (m.getChannel() == kKnobInfoChannel && m.isController())
-        handleKnobInfo (m.getControllerNumber(), m.getControllerValue());
-
-    if (m.getChannel() == kCtrlChannel && m.isController())
+    const bool fromScript = isFromScript (m);
+    if (fromScript)
+        misrouted = false;
+    if (fromScript || (m.getChannel() == kCtrlChannel && m.isController()))
     {
         const int cc = m.getControllerNumber(), value = m.getControllerValue();
+        if (fromScript && cc < kModeCc && ! (cc >= kFirstButtonCc && cc < kKnobInfoInitial))
+        {
+            handleKnobInfo (cc, value);
+            return;
+        }
         if (cc == kModeCc)
             modeRequested = true;   // lo script è appena partito: vuole sapere il modo
         else if (cc == kTempoHighCc)

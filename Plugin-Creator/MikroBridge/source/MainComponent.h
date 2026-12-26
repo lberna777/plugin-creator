@@ -48,6 +48,9 @@ private:
     juce::Label thresholdL, crosstalkL, curveL, ledLevelL, arpOctL, arpGateL, arpBpmL;
     juce::Slider threshold, crosstalk, ledLevel, arpOct, arpGate, arpBpm;
     juce::ComboBox curve;
+    juce::Label fixedLevelL;
+    juce::Slider fixedLevel;
+    juce::ToggleButton fixedVelocity { "Tutte le note alla stessa forza (CONTROL)" };
     juce::ToggleButton flipped { "Pad numerati al contrario" };
     bool tuningShown = false;
 

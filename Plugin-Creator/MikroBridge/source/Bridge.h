@@ -41,6 +41,8 @@ public:
         std::atomic<int> mood { 0 };        // mikro::kMoods: vale per 808, melodia e accordi insieme
         std::atomic<int> transpose { 0 };   // semitoni sopra o sotto la tonalità dell'atmosfera
         std::atomic<int> curve { int (mikro::VelocityCurve::Linear) };
+        std::atomic<bool> fixedVelocity { false };   // tutte le note alla stessa forza (tasto CONTROL)
+        std::atomic<int> fixedLevel { 100 };
         std::atomic<int> threshold { 250 };
         std::atomic<int> crosstalk { 35 };  // anti-fantasma: % della pressione del pad più premuto (0 = spento)
         // effetto dell'encoder (mikro::kKnobFx), si cambia con GROUP; ogni modo ricorda il suo
@@ -65,6 +67,7 @@ public:
         std::atomic<uint32_t> knobAvailable[kNumModes] { { mikro::kAllKnobFx }, { mikro::kAllKnobFx }, { mikro::kAllKnobFx }, { mikro::kAllKnobFx } };
         std::atomic<int> knobValue { 0 };  // valore dell'effetto della manopola, 0..127
         std::atomic<double> knobTouchedMs { -1.0e9 };   // il display mostra l'effetto per un po'
+        std::atomic<double> velocityTouchedMs { -1.0e9 };   // lo stesso per CONTROL
         std::atomic<double> clockBpm { 0.0 };           // tempo dal clock MIDI del DAW (0 = nessuno)
         std::atomic<double> scriptBpm { 0.0 };          // tempo detto dallo script di FL (0 = nessuno)
         std::atomic<int> status { int (Status::Searching) };
@@ -86,6 +89,9 @@ public:
     bool outputDead() const noexcept { return outputProbe.dead(); }
     bool inputDead() const noexcept  { return inputProbe.dead(); }
 
+    // In FL l'Output è sulla porta dei tasti: luci e tempo tornano a FL invece di arrivare qui
+    bool lightsMisrouted() const noexcept { return misrouted.load(); }
+
     int mode() const noexcept { return juce::jlimit (0, kNumModes - 1, settings.mode.load()); }
     bool arpOn() const noexcept { return settings.arp[mode()].load(); }
     int knobFx() const noexcept { return juce::jlimit (0, mikro::kNumKnobFx - 1, settings.knobFx[mode()].load()); }
@@ -100,7 +106,8 @@ public:
     static constexpr int kPadChannel = 1, kCtrlChannel = 16;
     // Dialogo con lo script FL: modo attuale (dallo script: "dimmelo"), tempo in decimi di BPM su due CC
     static constexpr int kModeCc = 117, kTempoHighCc = 118, kTempoLowCc = 119;
-    // Effetti del canale attivo, dallo script FL sul canale 15: CC = effetto + valore / valore iniziale / c'è o no
+    // Lo script FL parla solo sul canale 15 (luci e tempo con gli stessi CC): così non si confonde mai coi tasti.
+    // Sul 16 le luci si accettano lo stesso, da altri DAW. Effetti del canale attivo: CC = effetto + valore / valore iniziale / c'è o no
     static constexpr int kKnobInfoChannel = 15, kKnobInfoInitial = 32, kKnobInfoAvailable = 64, kKnobInfoDone = 96,
                          kKnobInfoMode = 97;   // di quale modo si parla: apre il racconto
     static int ccForButton (int buttonIndex, bool shift) noexcept;   // -1 = tasto locale
@@ -109,6 +116,7 @@ public:
     std::function<void (const juce::MidiMessage&)> onSend;
     void testReport (const std::vector<uint8_t>& r) { handleReport (r.data(), int (r.size())); }
     void testIncoming (const juce::MidiMessage& m)  { handleIncomingMidiMessage (nullptr, m); }
+    void testOutputEcho (const juce::MidiMessage& m) { outputEcho.handleIncomingMidiMessage (nullptr, m); }
     void testTick (double nowMs)                    { syncState(); tickArp (nowMs); updateDisplay(); }
 
     // Ultimo frame del display (anche senza Mikro collegata): per lo specchio nella finestra
@@ -156,18 +164,23 @@ private:
     };
     struct EchoListener final : juce::MidiInputCallback
     {
-        explicit EchoListener (Probe& p) : probe (p) {}
-        void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override { if (isProbe (m)) probe.echoed = true; }
-        Probe& probe;
+        explicit EchoListener (Bridge& b) : bridge (b) {}
+        void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+        {
+            if (isProbe (m))
+                bridge.outputProbe.echoed = true;
+            else if (isFromScript (m))
+                bridge.misrouted = true;
+        }
+        Bridge& bridge;
     };
     static constexpr int kProbeCc = 98;   // canale 15, come il racconto degli effetti
-    static bool isProbe (const juce::MidiMessage& m) noexcept
-    {
-        return m.isController() && m.getChannel() == kKnobInfoChannel && m.getControllerNumber() == kProbeCc;
-    }
+    static bool isFromScript (const juce::MidiMessage& m) noexcept { return m.isController() && m.getChannel() == kKnobInfoChannel; }
+    static bool isProbe (const juce::MidiMessage& m) noexcept      { return isFromScript (m) && m.getControllerNumber() == kProbeCc; }
     void probePorts();
     Probe outputProbe, inputProbe;
-    EchoListener outputEcho { outputProbe };
+    EchoListener outputEcho { *this };
+    std::atomic<bool> misrouted { false };
     std::unique_ptr<juce::MidiInput> outputProbeIn;    // ascolta la porta su cui l'app suona
     std::unique_ptr<juce::MidiOutput> inputProbeOut;   // scrive sulla porta da cui l'app ascolta
 

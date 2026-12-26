@@ -171,7 +171,7 @@ static void testPadEngine()
         fixed.curve = VelocityCurve::Fixed;
         CHECK (PadEngine::velocityFor (1200, soft) > PadEngine::velocityFor (1200, s));
         CHECK (PadEngine::velocityFor (1200, hard) < PadEngine::velocityFor (1200, s));
-        CHECK (PadEngine::velocityFor (300, fixed) == 127);
+        CHECK (PadEngine::velocityFor (300, fixed) == 100 && PadEngine::velocityFor (4000, fixed) == 100);
     }
 
     // Aftertouch: solo se attivo e solo quando cambia

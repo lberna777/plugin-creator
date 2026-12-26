@@ -181,6 +181,59 @@ static void testModes()
     CHECK (r.bridge.noteForPad (0) == before + 12);
 }
 
+// Lo script parla sul canale 15: luci e tempo valgono, e se finiscono sulla porta dei tasti l'app lo dice
+static void testScriptChannel()
+{
+    Rig r;
+    auto cc = [] (int number, int value) { return juce::MidiMessage::controllerEvent (15, number, value); };
+    r.bridge.testIncoming (cc (Bridge::kTempoHighCc, 1500 >> 7));
+    r.bridge.testIncoming (cc (Bridge::kTempoLowCc, 1500 & 127));
+    CHECK (std::abs (r.bridge.mirror.scriptBpm.load() - 150.0) < 0.01);
+    r.bridge.testTick (0.0);
+    r.sent.clear();
+    r.bridge.testIncoming (cc (Bridge::kModeCc, 127));
+    r.bridge.testTick (0.0);
+    CHECK (r.sent.size() == 1);
+
+    r.bridge.testOutputEcho (cc (98, 0));      // la prova della porta, nostra
+    CHECK (! r.bridge.lightsMisrouted());
+    r.bridge.testOutputEcho (juce::MidiMessage::controllerEvent (16, 21, 127));   // un tasto, nostro
+    CHECK (! r.bridge.lightsMisrouted());
+    r.bridge.testOutputEcho (cc (21, 127));    // la luce di REC sulla porta dei tasti
+    CHECK (r.bridge.lightsMisrouted());
+    r.bridge.testIncoming (cc (21, 127));      // Output corretto
+    CHECK (! r.bridge.lightsMisrouted());
+}
+
+// CONTROL: tutte le note alla stessa forza, anche quelle degli accordi, e di nuovo libera
+static void testFixedVelocity()
+{
+    Rig r;
+    r.bridge.settings.mode = int (Mode::Chords);
+    r.bridge.settings.fixedLevel = 90;
+    r.bridge.testTick (0.0);
+    auto velocities = [&r] (int pad)
+    {
+        r.sent.clear();
+        r.pads ({ pad });
+        r.pads ({});
+        std::vector<int> v;
+        for (const auto& m : r.sent)
+            if (m.isNoteOn())
+                v.push_back (m.getVelocity());
+        return v;
+    };
+    const auto freeHit = velocities (0);
+    CHECK (freeHit.size() == 3 && freeHit[0] != 90);
+    r.sent.clear();
+    r.click (Control);
+    CHECK (r.bridge.settings.fixedVelocity.load());
+    CHECK (r.sent.empty());                     // tasto del ponte: a FL non arriva niente
+    CHECK (velocities (1) == std::vector<int> (3, 90));
+    r.click (Control);
+    CHECK (velocities (2) == freeHit);
+}
+
 static void testArp()
 {
     for (int mode = 0; mode < kNumModes; ++mode)
@@ -219,6 +272,8 @@ int main()
     juce::ScopedJuceInitialiser_GUI init;
     testKnobEffects();
     testKnobInfo();
+    testScriptChannel();
+    testFixedVelocity();
     testModes();
     testArp();
     if (failures == 0)

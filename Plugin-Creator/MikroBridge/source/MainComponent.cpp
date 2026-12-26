@@ -184,9 +184,12 @@ MainComponent::MainComponent (Bridge& b, juce::PropertiesFile& p) : bridge (b), 
     tuning.setColour (juce::TextButton::buttonColourId, Col::pad);
     tuning.onClick = [this] { showTuning (! tuningShown); };
     addAndMakeVisible (tuning);
-    for (const char* n : { "Morbida", "Lineare", "Dura", "Fissa (127)" })
+    for (const char* n : { "Morbida", "Lineare", "Dura" })
         curve.addItem (n, curve.getNumItems() + 1);
     curve.onChange = [&s, this] { s.curve = curve.getSelectedId() - 1; };
+    fixedVelocity.onClick = [&s, this] { s.fixedVelocity = fixedVelocity.getToggleState(); };
+    addAndMakeVisible (fixedVelocity);
+    addSlider (fixedLevel, 1.0, 127.0, 1.0, {}, s.fixedLevel);
     addSlider (threshold, 60.0, 1200.0, 10.0, {}, s.threshold);
     addSlider (crosstalk, 0.0, 80.0, 1.0, " %", s.crosstalk);
     addSlider (ledLevel, 5.0, 100.0, 5.0, " %", s.ledLevel);
@@ -196,6 +199,7 @@ MainComponent::MainComponent (Bridge& b, juce::PropertiesFile& p) : bridge (b), 
     addRow (thresholdL, threshold, "Soglia colpo");
     addRow (crosstalkL, crosstalk, "Anti-fantasma");
     addRow (curveL, curve, "Tocco");
+    addRow (fixedLevelL, fixedLevel, "Forza fissa");
     addRow (ledLevelL, ledLevel, "Luci");
     addRow (arpOctL, arpOct, "Ottave arp");
     addRow (arpGateL, arpGate, "Durata arp");
@@ -246,7 +250,8 @@ void MainComponent::showTuning (bool show)
                                 (juce::Component*) &ledLevelL, (juce::Component*) &arpOctL, (juce::Component*) &arpGateL,
                                 (juce::Component*) &arpBpmL, (juce::Component*) &threshold, (juce::Component*) &crosstalk,
                                 (juce::Component*) &curve, (juce::Component*) &ledLevel, (juce::Component*) &arpOct,
-                                (juce::Component*) &arpGate, (juce::Component*) &arpBpm, (juce::Component*) &flipped })
+                                (juce::Component*) &arpGate, (juce::Component*) &arpBpm, (juce::Component*) &flipped,
+                                (juce::Component*) &fixedLevelL, (juce::Component*) &fixedLevel })
         c->setVisible (show);
     for (juce::Component* c : { (juce::Component*) &arpTitle, (juce::Component*) &arpOn, (juce::Component*) &arpLatch,
                                 (juce::Component*) &arpPatternL, (juce::Component*) &arpRateL, (juce::Component*) &arpPattern,
@@ -277,7 +282,10 @@ void MainComponent::load()
     }
     s.mood        = juce::jlimit (0, mikro::kNumMoods - 1, props.getIntValue ("mood", s.mood));
     s.transpose   = juce::jlimit (-6, 6, props.getIntValue ("transpose", s.transpose));
-    s.curve       = juce::jlimit (0, 3, props.getIntValue ("curve", s.curve));
+    const int curveSaved = props.getIntValue ("curve", s.curve);
+    s.fixedVelocity = props.getBoolValue ("fixedVelocity", curveSaved == 3);   // fino alla 0.3.2 "Fissa" era la curva 3
+    s.fixedLevel  = juce::jlimit (1, 127, props.getIntValue ("fixedLevel", s.fixedLevel));
+    s.curve       = curveSaved == 3 ? int (mikro::VelocityCurve::Linear) : juce::jlimit (0, 2, curveSaved);
     s.threshold   = juce::jlimit (60, 1200, props.getIntValue ("threshold", s.threshold));
     s.crosstalk   = juce::jlimit (0, 80, props.getIntValue ("crosstalk", s.crosstalk));
     s.ledLevel    = juce::jlimit (5, 100, props.getIntValue ("ledLevel", s.ledLevel));
@@ -304,6 +312,8 @@ void MainComponent::save()
     props.setValue ("mood", s.mood.load());
     props.setValue ("transpose", s.transpose.load());
     props.setValue ("curve", s.curve.load());
+    props.setValue ("fixedVelocity", s.fixedVelocity.load());
+    props.setValue ("fixedLevel", s.fixedLevel.load());
     props.setValue ("threshold", s.threshold.load());
     props.setValue ("crosstalk", s.crosstalk.load());
     props.setValue ("ledLevel", s.ledLevel.load());
@@ -320,7 +330,7 @@ void MainComponent::save()
 juce::Array<int> MainComponent::stateNow() const
 {
     const auto& s = bridge.settings;
-    juce::Array<int> a { s.mode, s.mood, s.transpose, s.curve, s.threshold, s.crosstalk, s.ledLevel, bridge.knobFx(),
+    juce::Array<int> a { s.mode, s.mood, s.transpose, s.curve, int (s.fixedVelocity.load()), s.fixedLevel, s.threshold, s.crosstalk, s.ledLevel, bridge.knobFx(),
                          s.arpPattern, s.arpRate, s.arpOctaves, s.arpGate, s.arpBpm, int (s.arpLatch.load()),
                          int (s.flippedPads.load()), bridge.mirror.knobValue, int (bridge.mirror.knobAvailable[bridge.mode()].load()) };
     for (int m = 0; m < mikro::kNumModes; ++m)
@@ -358,6 +368,8 @@ void MainComponent::showState()
                                                                                  : ((bridge.mirror.knobAvailable[mode].load() >> i) & 1u) != 0);
     knob.setSelectedId (bridge.knobFx() + 1, quiet);
 
+    fixedVelocity.setToggleState (s.fixedVelocity.load(), quiet);
+    fixedLevel.setValue (s.fixedLevel, quiet);
     curve.setSelectedId (s.curve + 1, quiet);
     threshold.setValue (s.threshold, quiet);
     crosstalk.setValue (s.crosstalk, quiet);
@@ -401,6 +413,8 @@ void MainComponent::showStatus()
         set (midiStatus, "Non suona: in loopMIDI manca la porta \"" + out + "\"", Col::warn);
     else if (! bridge.hasInput())
         set (midiStatus, "Suona, ma senza luci e tempo: manca la porta \"" + in + "\"", Col::warn);
+    else if (bridge.lightsMisrouted())
+        set (midiStatus, "In FL sposta l'Output su \"" + in + "\"", Col::warn);
     else
         set (midiStatus, "Porte loopMIDI pronte", Col::ok);
    #else
@@ -490,7 +504,9 @@ void MainComponent::resized()
     buttons (moods, 3, 3, 32);
     area.removeFromTop (kSection - kGap);
 
-    tuning.setBounds (area.removeFromBottom (kRowH).removeFromRight (120));
+    auto bottom = area.removeFromBottom (kRowH);
+    tuning.setBounds (bottom.removeFromRight (120));
+    fixedVelocity.setBounds (bottom);
 
     auto labelled = [] (juce::Rectangle<int> r, juce::Label& l, juce::Component& c)
     {
@@ -515,6 +531,7 @@ void MainComponent::resized()
     labelled (tight(), thresholdL, threshold);
     labelled (tight(), crosstalkL, crosstalk);
     labelled (tight(), curveL, curve);
+    labelled (tight(), fixedLevelL, fixedLevel);
     labelled (tight(), ledLevelL, ledLevel);
     labelled (tight(), arpOctL, arpOct);
     labelled (tight(), arpGateL, arpGate);

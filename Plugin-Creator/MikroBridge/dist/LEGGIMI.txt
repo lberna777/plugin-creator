@@ -59,6 +59,8 @@ STEP < > ........ ottava sotto / sopra (in Batteria: altri 16 suoni)
 Accordi ......... ogni fila di pad è un giro pronto, da sinistra a destra
 NOTE REPEAT ..... arpeggiatore: tieni i pad e le note partono una alla volta.
                   In Batteria e 808 ripete il pad che tieni premuto
+CONTROL ......... forza fissa: accesa, ogni nota suona uguale anche se premi
+                  piano o forte. Quanto forte: Regolazioni > Forza fissa
 GROUP ........... effetto della manopola (con SHIFT: quello prima)
 manopola ........ gira l'effetto; SHIFT + gira = piano; premuta = come all'inizio
 PLAY  REC  RESTART (stop)  GRID (metronomo)  ERASE (annulla)

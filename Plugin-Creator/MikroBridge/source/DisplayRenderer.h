@@ -24,12 +24,15 @@ struct DisplayState
     bool arp = false;                // arpeggiatore acceso nel modo attuale
     int knobFx = 0, knobValue = 0;   // effetto della manopola e valore
     bool knobShown = false;          // appena girata o cambiata: riquadro in primo piano
+    int fixedVelocity = 0;           // forza uguale per tutte le note, 0 = segue il tocco
+    bool velocityShown = false;      // appena accesa o spenta: riquadro in primo piano
 
     bool operator== (const DisplayState& o) const noexcept
     {
         return mode == o.mode && lastNote == o.lastNote && lastVelocity == o.lastVelocity && lastPad == o.lastPad
             && mood == o.mood && transpose == o.transpose && lowNote == o.lowNote && highNote == o.highNote && held == o.held
-            && arp == o.arp && knobFx == o.knobFx && knobValue == o.knobValue && knobShown == o.knobShown;
+            && arp == o.arp && knobFx == o.knobFx && knobValue == o.knobValue && knobShown == o.knobShown
+            && fixedVelocity == o.fixedVelocity && velocityShown == o.velocityShown;
     }
     bool operator!= (const DisplayState& o) const noexcept { return ! (*this == o); }
 };
@@ -62,6 +65,8 @@ public:
             else                                  drawKeys (gi, gt, s);
             if (s.knobShown)
                 drawKnob (gi, gt, s);
+            else if (s.velocityShown)
+                drawVelocity (gi, gt, s);
         }
         convert (out);
     }
@@ -240,11 +245,10 @@ private:
             g.fillRect (x, 52, 1, 1);
     }
 
-    // Manopola: riquadro sopra la schermata con il nome dell'effetto e il valore (barra sfumata)
-    void drawKnob (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
+    // Riquadro vuoto sopra la schermata
+    // copre tutta la fascia tra il titolo e la riga tratteggiata: sotto non deve spuntare niente
+    static juce::Rectangle<int> popup (juce::Graphics& gi, juce::Graphics& gt)
     {
-        const auto& k = mikro::kKnobFx[juce::jlimit (0, mikro::kNumKnobFx - 1, s.knobFx)];
-        // copre tutta la fascia tra il titolo e la riga tratteggiata: sotto non deve spuntare niente
         const juce::Rectangle<int> area (0, 12, kDisplayW, 40), box (1, 13, kDisplayW - 2, 38);
         gi.setColour (juce::Colours::black);
         gi.fillRect (area);
@@ -252,7 +256,28 @@ private:
         gt.fillRect (area);
         gi.setColour (juce::Colours::white);
         gi.drawRoundedRectangle (box.toFloat().reduced (0.5f), 2.0f, 1.0f);
+        return box;
+    }
 
+    // Forza fissa appena accesa o spenta (CONTROL)
+    void drawVelocity (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
+    {
+        const auto box = popup (gi, gt);
+        const bool fixed = s.fixedVelocity > 0;
+        text (gi, fixed ? "Forza fissa" : "Forza libera", 4.0f, 27.0f, font (13.0f, true));
+        if (fixed)
+            velocityBar (gi, gt, { box.getX() + 4, box.getY() + 21, box.getWidth() - 8, 11 }, s.fixedVelocity, true);
+        else
+            pixelText (gi, "SEGUE IL TOCCO", box.getX() + 4, box.getY() + 25);
+        if (fixed)
+            pixelText (gi, juce::String (s.fixedVelocity), box.getRight() - 4 - pixelWidth (juce::String (s.fixedVelocity)), 19);
+    }
+
+    // Manopola: riquadro sopra la schermata con il nome dell'effetto e il valore (barra sfumata)
+    void drawKnob (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
+    {
+        const auto& k = mikro::kKnobFx[juce::jlimit (0, mikro::kNumKnobFx - 1, s.knobFx)];
+        const auto box = popup (gi, gt);
         juce::String value;
         if (k.cc == mikro::kKnobFxDaw)
             value = "JOG / RIBBON";

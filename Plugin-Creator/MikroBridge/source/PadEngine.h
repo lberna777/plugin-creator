@@ -18,6 +18,7 @@ struct PadSettings
     int fullScale = 3200;           // pressione che dà velocity 127
     int attackReports = 3;          // report su cui si cerca il picco (latenza ~1-3 ms)
     VelocityCurve curve = VelocityCurve::Linear;
+    int fixedVelocity = 100;        // quella di ogni nota con la curva Fixed
     bool aftertouch = false;
 
     // Contro i doppi colpi: il rilascio vale solo se la pressione resta bassa per qualche report
@@ -109,7 +110,7 @@ public:
     static int velocityFor (int peakPressure, const PadSettings& s) noexcept
     {
         if (s.curve == VelocityCurve::Fixed)
-            return 127;
+            return std::clamp (s.fixedVelocity, 1, 127);
         const float gamma = s.curve == VelocityCurve::Soft ? 0.55f : s.curve == VelocityCurve::Hard ? 1.7f : 1.0f;
         return std::max (1, toMidi (peakPressure - s.onThreshold, s.fullScale - s.onThreshold, gamma));
     }

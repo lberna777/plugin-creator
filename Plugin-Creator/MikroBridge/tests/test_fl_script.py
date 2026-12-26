@@ -174,6 +174,21 @@ class ScriptTest(unittest.TestCase):
         state["selected"] = 0
         self.assertFalse(message(0xB0, 0, 73, 64).handled)         # FPC non ha l'attacco: passa a FL
 
+    def test_own_messages_coming_back_do_nothing(self):
+        """Output di FL sulla porta dei tasti: tutto quello che lo script manda gli torna in ingresso."""
+        script.transport.isRecording = lambda: 1
+        try:
+            script.OnInit()
+            script.selectMode(2)
+        finally:
+            script.transport.isRecording = lambda: 0
+        sent = [c[1] for c in CALLS if c[0] == "out"]
+        self.assertIn(0xB0 + 14 + (21 << 8) + (127 << 16), sent)       # c'è anche la luce di REC
+        CALLS.clear()
+        for m in sent:
+            self.assertTrue(message(0xB0, m & 15, m >> 8 & 127, m >> 16).handled)
+        self.assertEqual({c[0] for c in CALLS}, {"hint"})
+
     def test_lights_port_never_plays(self):
         state["device"] = "Mikro MK2 Bridge Luci"
         self.assertTrue(message(0xB0, 15, 21, 127).handled)        # la luce di REC non è una pressione
