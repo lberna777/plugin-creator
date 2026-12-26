@@ -3,8 +3,9 @@ MIKRO BRIDGE per Windows — la Maschine Mikro MK2 in FL Studio, senza Maschine
 
 PRIMA VOLTA
 -----------
-1. loopMIDI (https://www.tobias-erichsen.de/software/loopmidi.html): crea due
-   porte, con questi nomi esatti. Scrivi il nome in basso e premi "+".
+1. CHIUDI FL STUDIO: creare porte MIDI mentre è aperto potrebbe mandarlo in errore.
+   Poi in loopMIDI (https://www.tobias-erichsen.de/software/loopmidi.html) crea
+   due porte, con questi nomi esatti. Scrivi il nome in basso e premi "+".
      Mikro MK2 Bridge
      Mikro MK2 Bridge Luci
    La prima porta le note a FL, la seconda riporta luci e tempo alla Mikro.
@@ -12,7 +13,7 @@ PRIMA VOLTA
 2. Doppio clic su "Installa Mikro Bridge.cmd". Copia l'app, la mette nel menu
    Start e installa lo script di FL Studio.
    Se Windows avvisa: "Ulteriori informazioni" > "Esegui comunque".
-3. In FL Studio: Options > MIDI settings.
+3. Riapri FL Studio: Options > MIDI settings.
      Input:  "Mikro MK2 Bridge", Enable acceso, Controller type "Mikro Bridge",
              Port 2 (o un altro numero libero).
      Output: "Mikro MK2 Bridge Luci", con LO STESSO numero di Port.
