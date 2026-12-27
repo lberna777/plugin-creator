@@ -400,6 +400,8 @@ static void testMoods()
                 CHECK (bassNote (m, t, 48, p) >= 48);
             }
         }
+    for (const auto& a : kMoods)   // solo scale che ci sono anche in Synth Palace
+        CHECK (a.scale == 1 || a.scale == 2 || a.scale == 3 || a.scale == 5 || a.scale == 8);
     for (int m = 0; m < kNumMoods; ++m)
         for (int root = 0; root < 12; ++root)
         {

@@ -22,13 +22,14 @@ struct Mood
     int loops[kLoopRows][kLoopSteps];
 };
 
+// Solo le cinque scale di Synth Palace: Major, Natural minor, Harmonic minor, Dorian, Mixolydian
 inline constexpr int kNumMoods = 6;
 inline constexpr Mood kMoods[kNumMoods] {
     { "Cupo",      "CUPO",     0, 3,  { { 0, 3, 4, 0 }, { 0, 5, 3, 4 }, { 0, 4, 5, 3 }, { 5, 4, 0, 0 } } },   // minore armonica
-    { "Cattivo",   "CATTIVO",  1, 6,  { { 0, 1, 0, 6 }, { 0, 1, 2, 1 }, { 0, 5, 1, 0 }, { 3, 1, 0, 0 } } },   // frigia
+    { "Cattivo",   "CATTIVO",  1, 2,  { { 0, 5, 0, 6 }, { 0, 6, 5, 6 }, { 0, 5, 3, 0 }, { 3, 5, 0, 0 } } },   // minore
     { "Triste",    "TRISTE",   9, 2,  { { 0, 5, 2, 6 }, { 0, 3, 5, 4 }, { 5, 6, 0, 2 }, { 3, 0, 5, 6 } } },   // minore
     { "Notturno",  "NOTTURNO", 2, 5,  { { 0, 3, 0, 6 }, { 0, 6, 3, 0 }, { 0, 2, 6, 3 }, { 1, 3, 0, 0 } } },   // dorica
-    { "Sognante",  "SOGNANTE", 5, 7,  { { 0, 1, 5, 4 }, { 0, 4, 1, 0 }, { 5, 1, 0, 2 }, { 2, 5, 1, 0 } } },   // lidia
+    { "Sognante",  "SOGNANTE", 5, 8,  { { 0, 6, 3, 0 }, { 0, 4, 3, 0 }, { 5, 3, 0, 6 }, { 3, 6, 0, 0 } } },   // misolidia
     { "Allegro",   "ALLEGRO",  0, 1,  { { 0, 4, 5, 3 }, { 5, 3, 0, 4 }, { 0, 5, 3, 4 }, { 3, 4, 0, 0 } } },   // maggiore
 };
 
@@ -52,8 +53,6 @@ inline const char* englishScale (int scale) noexcept
         case 2:  return "NATURAL MINOR";
         case 3:  return "HARM. MINOR";   // intero non sta accanto al pianoforte
         case 5:  return "DORIAN";
-        case 6:  return "PHRYGIAN";
-        case 7:  return "LYDIAN";
         case 8:  return "MIXOLYDIAN";
         default: return scales::get (scale).shortName;
     }
