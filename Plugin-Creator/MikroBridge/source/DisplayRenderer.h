@@ -214,8 +214,6 @@ private:
         return f;
     }
 
-    // "CUPO C MIN ARM": atmosfera e tonalità vera
-    static juce::String moodName (const DisplayState& s) { return juce::String (moodLabel (s.mood, s.transpose)); }
 
     void drawHeader (juce::Graphics& g, const DisplayState& s)
     {
@@ -377,7 +375,7 @@ private:
         const auto big = fitted (noteName (s.lastNote), 28.0f, 62.0f);
         text (gi, noteName (s.lastNote), 0.0f, 38.0f, big);
 
-        pixelText (gi, moodName (s), 0, 43);
+        pixelText (gi, juce::String (keyName (s.mood, s.transpose)), 0, 43);
 
         // Ottava di pianoforte: tasti della scala marcati, ultima nota piena
         const int x0 = 86, y0 = 15, kw = 6, kh = 32;
@@ -424,7 +422,10 @@ private:
                 gi.setColour (juce::Colours::transparentBlack);
             }
         }
+        gi.setColour (juce::Colours::white);
         footer (gi, juce::String ("PAD ") + noteName (s.lowNote) + " - " + noteName (s.highNote));
+        const juce::String name (mood (s.mood).shortName);   // l'atmosfera, a destra
+        pixelText (gi, name, kDisplayW - pixelWidth (name), 57);
     }
 
     void drawChords (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
@@ -439,7 +440,7 @@ private:
         else
             pixelText (gi, "UNA FILA = UN GIRO", 0, 43);
         padMap (gi, gt, 93, 14, 7, s);
-        footer (gi, moodName (s));
+        footer (gi, juce::String (moodLabel (s.mood, s.transpose)));
     }
 
     void convert (Display& out) const

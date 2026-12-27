@@ -43,13 +43,29 @@ inline int transposeForRoot (int m, int root) noexcept
     return d > 6 ? d - 12 : d;
 }
 
-// "F# MIN": la tonalità vera, da copiare uguale in un altro strumento
-inline std::string keyName (int m, int transpose)
+// Nomi inglesi delle scale, gli stessi che si leggono in Synth Palace (Major, Natural minor...)
+inline const char* englishScale (int scale) noexcept
 {
-    return std::string (scales::kRootNames[moodRoot (m, transpose)]) + " " + scales::get (mood (m).scale).shortName;
+    switch (scale)
+    {
+        case 1:  return "MAJOR";
+        case 2:  return "NATURAL MINOR";
+        case 3:  return "HARM. MINOR";   // intero non sta accanto al pianoforte
+        case 5:  return "DORIAN";
+        case 6:  return "PHRYGIAN";
+        case 7:  return "LYDIAN";
+        case 8:  return "MIXOLYDIAN";
+        default: return scales::get (scale).shortName;
+    }
 }
 
-// "TRISTE F# MIN"
+// "F# NATURAL MINOR": la tonalità vera, da scegliere uguale in un altro strumento
+inline std::string keyName (int m, int transpose)
+{
+    return std::string (scales::kRootNames[moodRoot (m, transpose)]) + " " + englishScale (mood (m).scale);
+}
+
+// "TRISTE F# NATURAL MINOR"
 inline std::string moodLabel (int m, int transpose) { return std::string (mood (m).shortName) + " " + keyName (m, transpose); }
 
 // Tonica rispetto alla nota base: -5..+6, così cambiando atmosfera il registro resta quello

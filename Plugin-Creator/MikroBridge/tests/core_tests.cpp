@@ -405,9 +405,11 @@ static void testMoods()
         {
             const int t = transposeForRoot (m, root);
             CHECK (t >= -6 && t <= 6 && moodRoot (m, t) == root);
-            CHECK (Display::textWidth (moodLabel (m, t).c_str()) <= 84);   // in Melodia non deve toccare il pianoforte (x = 86)
+            CHECK (Display::textWidth (keyName (m, t).c_str()) <= 84);   // in Melodia non deve toccare il pianoforte (x = 86)
+            CHECK (Display::textWidth (moodLabel (m, t).c_str()) <= kDisplayW);
+            CHECK (Display::textWidth ("PAD G#-1 - G#8") + 4 + Display::textWidth (kMoods[m].shortName) <= kDisplayW);
         }
-    CHECK (moodLabel (2, 0) == "TRISTE A MIN" && moodLabel (2, -3) == "TRISTE F# MIN" && keyName (0, 0) == "C MIN ARM");
+    CHECK (moodLabel (2, 0) == "TRISTE A NATURAL MINOR" && keyName (2, -3) == "F# NATURAL MINOR" && keyName (0, 0) == "C HARM. MINOR");
     CHECK (padChordName (0, 0, 0) == "Cm" && padChordName (0, 0, 2) == "G" && padChordName (2, 0, 1) == "F");
 }
 
