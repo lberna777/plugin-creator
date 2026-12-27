@@ -56,6 +56,9 @@ SUONARE
 PAD MODE ........ Batteria > 808 > Melodia > Accordi (con SHIFT: indietro)
 NAV < > ......... atmosfera: Cupo, Cattivo, Triste, Notturno, Sognante, Allegro
                   808, melodia e accordi la seguono insieme
+NAV + pad 1-12 .. tonalità: tieni NAV e scegli la nota, da C (Do) a B (Si).
+                  Il display la mostra intera, per esempio "TRISTE F# MIN":
+                  è quella da copiare negli altri strumenti
 STEP < > ........ ottava sotto / sopra (in Batteria: altri 16 suoni)
 Accordi ......... ogni fila di pad è un giro pronto, da sinistra a destra
 NOTE REPEAT ..... arpeggiatore: tieni i pad e le note partono una alla volta.

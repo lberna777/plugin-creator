@@ -25,6 +25,7 @@ int main (int argc, char** argv)
     add ("ACCORDI nessun accordo ancora", [] (DisplayState& s) { s.mode = 3; });
     add ("ACCORDI Cattivo pad 16 + ARP", [] (DisplayState& s) { s.mode = 3; s.mood = 1; s.transpose = 5; s.lastPad = 15; s.held = 0x8000; s.arp = true; });
     add ("MANOPOLA Filtro 127", [] (DisplayState& s) { s.mode = 2; s.knobShown = true; s.knobFx = 1; s.knobValue = 127; });
+    add ("NAV tonalita'", [] (DisplayState& s) { s.mode = 2; s.keyShown = true; s.mood = 0; s.transpose = 6; });
     add ("CONTROL forza fissa", [] (DisplayState& s) { s.mode = 2; s.velocityShown = true; s.fixedVelocity = 100; });
     add ("CONTROL forza libera", [] (DisplayState& s) { s.mode = 2; s.velocityShown = true; });
     add ("MANOPOLA Pitch -64", [] (DisplayState& s) { s.mode = 3; s.knobShown = true; s.knobFx = 11; s.knobValue = 0; s.arp = true; });

@@ -181,6 +181,47 @@ static void testModes()
     CHECK (r.bridge.noteForPad (0) == before + 12);
 }
 
+// NAV tenuto: i pad 1-12 scelgono la tonica senza suonare, 13-16 non fanno niente, NAV non manda CC
+static void testKeyPads()
+{
+    Rig r;
+    r.bridge.settings.mode = int (Mode::Melody);
+    r.bridge.settings.mood = 2;   // Triste: A minore
+    r.bridge.testTick (0.0);
+    auto root = [&r] { return moodRoot (r.bridge.settings.mood.load(), r.bridge.settings.transpose.load()); };
+
+    r.pads ({ 0 });               // un pad già suonato prima di NAV si chiude con la sua nota
+    r.press (Nav, true);
+    r.pads ({});
+    CHECK (r.count (true) == 1 && r.allReleased());
+    juce::Thread::sleep (40);
+
+    r.sent.clear();
+    for (int pad = 0; pad < kNumPads; ++pad)
+    {
+        const int before = root();
+        r.pads ({ pad });
+        r.pads ({});
+        CHECK (root() == (pad < 12 ? pad : before));
+    }
+    r.press (Nav, false);
+    CHECK (r.sent.empty());
+    juce::Thread::sleep (40);
+
+    r.press (Nav, true);
+    r.pads ({ 6 });               // F#, e NAV lasciato prima del pad: niente note
+    r.press (Nav, false);
+    r.pads ({});
+    CHECK (root() == 6 && r.sent.empty());
+    juce::Thread::sleep (40);
+    r.pads ({ 0 });               // poi si suona nella tonalità nuova
+    CHECK (r.count (true) == 1 && scales::mod (r.sent.back().getNoteNumber(), 12) == 6);
+    r.pads ({});
+    CHECK (r.allReleased());
+    r.click (NavRight);           // un'altra atmosfera riparte dalla sua tonalità, come prima
+    CHECK (r.bridge.settings.transpose.load() == 0);
+}
+
 // Lo script parla sul canale 15: luci e tempo valgono, e se finiscono sulla porta dei tasti l'app lo dice
 static void testScriptChannel()
 {
@@ -275,6 +316,7 @@ int main()
     testScriptChannel();
     testFixedVelocity();
     testModes();
+    testKeyPads();
     testArp();
     if (failures == 0)
         std::printf ("MikroBridgeTests: tutti i test passati\n");

@@ -36,6 +36,22 @@ inline const Mood& mood (int i) noexcept { return kMoods[(i >= 0 && i < kNumMood
 
 inline int moodRoot (int m, int transpose) noexcept { return scales::mod (mood (m).root + transpose, 12); }
 
+// Lo spostamento (-5..+6) che porta l'atmosfera sulla tonica scelta: 0 = C ... 11 = B
+inline int transposeForRoot (int m, int root) noexcept
+{
+    const int d = scales::mod (root - mood (m).root, 12);
+    return d > 6 ? d - 12 : d;
+}
+
+// "F# MIN": la tonalità vera, da copiare uguale in un altro strumento
+inline std::string keyName (int m, int transpose)
+{
+    return std::string (scales::kRootNames[moodRoot (m, transpose)]) + " " + scales::get (mood (m).scale).shortName;
+}
+
+// "TRISTE F# MIN"
+inline std::string moodLabel (int m, int transpose) { return std::string (mood (m).shortName) + " " + keyName (m, transpose); }
+
 // Tonica rispetto alla nota base: -5..+6, così cambiando atmosfera il registro resta quello
 inline int rootOffset (int m, int transpose) noexcept
 {

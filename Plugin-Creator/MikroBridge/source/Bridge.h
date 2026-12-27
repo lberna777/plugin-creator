@@ -112,6 +112,8 @@ public:
                          kKnobInfoMode = 97;   // di quale modo si parla: apre il racconto
     static int ccForButton (int buttonIndex, bool shift) noexcept;   // -1 = tasto locale
 
+    static constexpr int kNumKeyPads = 12;   // NAV tenuto: pad 1..12 = tonica da C a B
+
     // Per i test: tutto quello che verrebbe mandato al DAW, e report USB finti in ingresso
     std::function<void (const juce::MidiMessage&)> onSend;
     void testReport (const std::vector<uint8_t>& r) { handleReport (r.data(), int (r.size())); }

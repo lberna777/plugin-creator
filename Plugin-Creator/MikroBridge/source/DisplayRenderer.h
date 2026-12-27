@@ -19,6 +19,7 @@ struct DisplayState
     int mode = 0;            // mikro::Mode
     int lastNote = -1, lastVelocity = 0, lastPad = -1;
     int mood = 0, transpose = 0;
+    bool keyShown = false;           // NAV tenuto: si sceglie la tonalità
     int lowNote = 0, highNote = 0;   // note di pad 1 e pad 16
     uint16_t held = 0;               // pad che suonano adesso
     bool arp = false;                // arpeggiatore acceso nel modo attuale
@@ -30,7 +31,7 @@ struct DisplayState
     bool operator== (const DisplayState& o) const noexcept
     {
         return mode == o.mode && lastNote == o.lastNote && lastVelocity == o.lastVelocity && lastPad == o.lastPad
-            && mood == o.mood && transpose == o.transpose && lowNote == o.lowNote && highNote == o.highNote && held == o.held
+            && mood == o.mood && transpose == o.transpose && keyShown == o.keyShown && lowNote == o.lowNote && highNote == o.highNote && held == o.held
             && arp == o.arp && knobFx == o.knobFx && knobValue == o.knobValue && knobShown == o.knobShown
             && fixedVelocity == o.fixedVelocity && velocityShown == o.velocityShown;
     }
@@ -63,7 +64,9 @@ public:
             if (s.mode == int (Mode::Chords))     drawChords (gi, gt, s);
             else if (s.mode == int (Mode::Drums)) drawDrums (gi, gt, s);
             else                                  drawKeys (gi, gt, s);
-            if (s.knobShown)
+            if (s.keyShown)
+                drawKey (gi, gt, s);
+            else if (s.knobShown)
                 drawKnob (gi, gt, s);
             else if (s.velocityShown)
                 drawVelocity (gi, gt, s);
@@ -211,14 +214,8 @@ private:
         return f;
     }
 
-    // "CUPO", o "CUPO +2" se si è spostata la tonalità
-    static juce::String moodName (const DisplayState& s)
-    {
-        juce::String t (mood (s.mood).shortName);
-        if (s.transpose != 0)
-            t << (s.transpose > 0 ? " +" : " ") << s.transpose;
-        return t;
-    }
+    // "CUPO C MIN ARM": atmosfera e tonalità vera
+    static juce::String moodName (const DisplayState& s) { return juce::String (moodLabel (s.mood, s.transpose)); }
 
     void drawHeader (juce::Graphics& g, const DisplayState& s)
     {
@@ -257,6 +254,15 @@ private:
         gi.setColour (juce::Colours::white);
         gi.drawRoundedRectangle (box.toFloat().reduced (0.5f), 2.0f, 1.0f);
         return box;
+    }
+
+    // NAV tenuto: la tonalità in grande, i pad 1-12 la cambiano
+    void drawKey (juce::Graphics& gi, juce::Graphics& gt, const DisplayState& s)
+    {
+        const auto box = popup (gi, gt);
+        const juce::String key (keyName (s.mood, s.transpose));
+        text (gi, key, 4.0f, 33.0f, fitted (key, 20.0f, float (box.getWidth() - 8)));
+        pixelText (gi, "PAD 1-12 = C ... B", box.getX() + 4, box.getBottom() - 9);
     }
 
     // Forza fissa appena accesa o spenta (CONTROL)

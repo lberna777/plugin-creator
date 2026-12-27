@@ -400,6 +400,14 @@ static void testMoods()
                 CHECK (bassNote (m, t, 48, p) >= 48);
             }
         }
+    for (int m = 0; m < kNumMoods; ++m)
+        for (int root = 0; root < 12; ++root)
+        {
+            const int t = transposeForRoot (m, root);
+            CHECK (t >= -6 && t <= 6 && moodRoot (m, t) == root);
+            CHECK (Display::textWidth (moodLabel (m, t).c_str()) <= 84);   // in Melodia non deve toccare il pianoforte (x = 86)
+        }
+    CHECK (moodLabel (2, 0) == "TRISTE A MIN" && moodLabel (2, -3) == "TRISTE F# MIN" && keyName (0, 0) == "C MIN ARM");
     CHECK (padChordName (0, 0, 0) == "Cm" && padChordName (0, 0, 2) == "G" && padChordName (2, 0, 1) == "F");
 }
 

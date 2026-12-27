@@ -163,7 +163,7 @@ void Bridge::probePorts()
 int Bridge::ccForButton (int buttonIndex, bool shift) noexcept
 {
     const auto id = kButtons[size_t (buttonIndex)].id;
-    for (const auto local : { PadMode, Shift, Group, NoteRepeat, NavLeft, NavRight, StepLeft, StepRight, Control })
+    for (const auto local : { PadMode, Shift, Group, NoteRepeat, Nav, NavLeft, NavRight, StepLeft, StepRight, Control })
         if (id == local)
             return -1;
     return (shift ? kFirstShiftButtonCc : kFirstButtonCc) + buttonIndex;
@@ -440,6 +440,12 @@ void Bridge::handlePad (int pad, int pressure, int othersMax, double nowMs)
             {
                 shiftPadDown[pad] = true;
                 localPadFunction (pad);
+                continue;
+            }
+            if (buttons.pressed (Nav))   // NAV tenuto: il pad sceglie la tonica e non suona
+            {
+                if (pad < kNumKeyPads)
+                    settings.transpose = transposeForRoot (settings.mood.load(), pad);
                 continue;
             }
             const int note = noteForPad (pad);
@@ -799,6 +805,17 @@ LedState Bridge::computeLeds()
             continue;
         }
 
+        if (buttons.pressed (Nav))   // le dodici toniche, accesa quella in uso
+        {
+            if (p >= kNumKeyPads)
+                setRgb (l, led, 0, 0, 0);
+            else if (p == moodRoot (settings.mood.load(), settings.transpose.load()))
+                setRgb (l, led, 127, 127, 127);
+            else
+                setRgb (l, led, 10, 10, 10);
+            continue;
+        }
+
         const int note = noteForPad (p);
         const int vel = mirror.velocity[p].load();
         const int fb = (note >= 0 && note < 128) ? noteFeedback[note].load() : 0;
@@ -832,6 +849,7 @@ DisplayState Bridge::displayState() const noexcept
     s.lastPad = mirror.lastPad.load();
     s.mood = settings.mood.load();
     s.transpose = settings.transpose.load();
+    s.keyShown = buttons.pressed (Nav) && ! buttons.pressed (Shift);
     s.arp = arpOn();
     s.knobFx = knobFx();
     s.knobValue = mirror.knobValue.load();
